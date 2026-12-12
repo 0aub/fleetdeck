@@ -1,9 +1,10 @@
 name: ci
 
+# Runs by hand only while the repo is private: GitHub refuses to start
+# Actions jobs on this account until billing is fixed. At launch (public
+# repo, free Actions) restore:  push: {branches: [main]}  and  pull_request.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
