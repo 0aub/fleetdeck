@@ -1,0 +1,75 @@
+package claude
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+const fixture = `{"type":"user","cwd":"/home/u/code/app","timestamp":"2026-12-12T10:00:00Z","message":{"role":"user","content":"fix the login bug"}}
+{"type":"assistant","timestamp":"2026-12-12T10:00:05Z","message":{"role":"assistant","content":[{"type":"text","text":"Looking at it."},{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/home/u/code/app/login.go"}}]}}
+{"type":"user","timestamp":"2026-12-12T10:00:06Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"..."}]}}
+{"type":"assistant","isSidechain":true,"timestamp":"2026-12-12T10:00:07Z","message":{"role":"assistant","content":[{"type":"text","text":"subagent text"}]}}
+{"type":"assistant","timestamp":"2026-12-12T10:01:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Fixed. Should I also add a test?"},{"type":"tool_use","id":"t2","name":"Edit","input":{"file_path":"/home/u/code/lib/auth.go"}}]}}
+{"type":"summary","summary":"Login bug fix"}
+{"type":"custom-title","customTitle":"app-login"}
+`
+
+func writeFixture(t *testing.T, dir, project, id, body string) string {
+	t.Helper()
+	p := filepath.Join(dir, "projects", project, id+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestReadSession(t *testing.T) {
+	dir := t.TempDir()
+	p := writeFixture(t, dir, "-home-u-code-app", "abc", fixture)
+	s, err := ReadSession(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := map[string][2]string{
+		"id":    {s.ID, "abc"},
+		"cwd":   {s.Cwd, "/home/u/code/app"},
+		"title": {s.Title, "app-login"},
+		"first": {s.FirstPrompt, "fix the login bug"},
+		"reply": {s.LastReply, "Fixed. Should I also add a test?"},
+	}
+	for name, c := range checks {
+		if c[0] != c[1] {
+			t.Errorf("%s: got %q want %q", name, c[0], c[1])
+		}
+	}
+	if !s.PendingTool {
+		t.Error("t2 has no result yet, PendingTool should be true")
+	}
+	if len(s.Touched) != 2 {
+		t.Errorf("want 2 touched files, got %v", s.Touched)
+	}
+	if s.LastReplyAt.IsZero() {
+		t.Error("LastReplyAt not set")
+	}
+}
+
+func TestDiscoverSkipsOldAndAgents(t *testing.T) {
+	dir := t.TempDir()
+	writeFixture(t, dir, "p", "new", fixture)
+	old := writeFixture(t, dir, "p", "old", fixture)
+	writeFixture(t, dir, "p", "agent-x", fixture)
+	past := time.Now().Add(-10 * 24 * time.Hour)
+	os.Chtimes(old, past, past)
+	got, err := Discover(dir, time.Now().Add(-3*24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != "new" {
+		t.Fatalf("want only 'new', got %+v", got)
+	}
+}

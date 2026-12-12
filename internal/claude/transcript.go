@@ -1,0 +1,223 @@
+// Package claude reads Claude Code's local data: the conversation files it
+// keeps under ~/.claude/projects, and the processes that are running. It
+// never writes there.
+package claude
+
+import (
+	"bufio"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Session is what fleetdeck learns about one Claude Code conversation from
+// its file.
+type Session struct {
+	ID           string    // the conversation id (the file name without .jsonl)
+	Path         string    // the conversation file
+	Cwd          string    // the folder the session was started in
+	Title        string    // its name: /rename or --name, else Claude's title, else the first prompt
+	CustomTitle  string    // only the name the user gave it, if any
+	FirstPrompt  string    // the first thing the user typed
+	LastUser     string    // the last message the user (or another session) sent
+	LastReply    string    // the last text Claude wrote
+	LastReplyAt  time.Time // when Claude wrote it
+	LastActivity time.Time // when the file last changed
+	PendingTool  bool      // Claude's last step is a tool call with no result yet
+	Touched      []string  // files the session read or edited (absolute paths)
+}
+
+// line is the subset of a conversation file line fleetdeck reads.
+type line struct {
+	Type        string          `json:"type"`
+	Cwd         string          `json:"cwd"`
+	Timestamp   string          `json:"timestamp"`
+	CustomTitle string          `json:"customTitle"`
+	AITitle     string          `json:"aiTitle"`
+	Summary     string          `json:"summary"`
+	IsSidechain bool            `json:"isSidechain"`
+	Message     json.RawMessage `json:"message"`
+}
+
+type message struct {
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content"`
+}
+
+type block struct {
+	Type      string          `json:"type"`
+	Text      string          `json:"text"`
+	ID        string          `json:"id"`
+	ToolUseID string          `json:"tool_use_id"`
+	Input     json.RawMessage `json:"input"`
+}
+
+// ReadSession parses one conversation file.
+func ReadSession(path string) (Session, error) {
+	s := Session{ID: strings.TrimSuffix(filepath.Base(path), ".jsonl"), Path: path}
+	f, err := os.Open(path)
+	if err != nil {
+		return s, err
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err == nil {
+		s.LastActivity = st.ModTime()
+	}
+
+	var aiTitle, summary string
+	openTools := map[string]bool{}
+	touched := map[string]bool{}
+	r := bufio.NewReaderSize(f, 1<<20)
+	for {
+		raw, err := r.ReadBytes('\n')
+		if len(raw) > 0 {
+			var l line
+			if json.Unmarshal(raw, &l) == nil && !l.IsSidechain {
+				s.apply(l, &aiTitle, &summary, openTools, touched)
+			}
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return s, err
+		}
+	}
+	switch {
+	case s.CustomTitle != "":
+		s.Title = s.CustomTitle
+	case aiTitle != "":
+		s.Title = aiTitle
+	case summary != "":
+		s.Title = summary
+	default:
+		s.Title = oneLine(s.FirstPrompt)
+	}
+	s.PendingTool = len(openTools) > 0
+	for p := range touched {
+		s.Touched = append(s.Touched, p)
+	}
+	sort.Strings(s.Touched)
+	return s, nil
+}
+
+func (s *Session) apply(l line, aiTitle, summary *string, openTools, touched map[string]bool) {
+	if s.Cwd == "" && l.Cwd != "" {
+		s.Cwd = l.Cwd
+	}
+	if l.CustomTitle != "" {
+		s.CustomTitle = l.CustomTitle
+	}
+	if l.AITitle != "" {
+		*aiTitle = l.AITitle
+	}
+	if l.Summary != "" {
+		*summary = l.Summary
+	}
+	if len(l.Message) == 0 {
+		return
+	}
+	var m message
+	if json.Unmarshal(l.Message, &m) != nil {
+		return
+	}
+	text, blocks := contentOf(m.Content)
+	switch l.Type {
+	case "user":
+		for _, b := range blocks {
+			if b.Type == "tool_result" {
+				delete(openTools, b.ToolUseID)
+			}
+		}
+		if t := strings.TrimSpace(text); t != "" && !strings.HasPrefix(t, "<") {
+			if s.FirstPrompt == "" {
+				s.FirstPrompt = t
+			}
+			s.LastUser = t
+		}
+	case "assistant":
+		for _, b := range blocks {
+			if b.Type == "tool_use" {
+				openTools[b.ID] = true
+				for _, p := range toolPaths(b.Input) {
+					if filepath.IsAbs(p) {
+						touched[filepath.Clean(p)] = true
+					}
+				}
+			}
+		}
+		if t := strings.TrimSpace(text); t != "" {
+			s.LastReply = t
+			if ts, err := time.Parse(time.RFC3339Nano, l.Timestamp); err == nil {
+				s.LastReplyAt = ts
+			}
+		}
+	}
+}
+
+// contentOf returns the joined text and the blocks of a message's content,
+// which is either a plain string or a list of blocks.
+func contentOf(raw json.RawMessage) (string, []block) {
+	var str string
+	if json.Unmarshal(raw, &str) == nil {
+		return str, nil
+	}
+	var blocks []block
+	if json.Unmarshal(raw, &blocks) != nil {
+		return "", nil
+	}
+	var parts []string
+	for _, b := range blocks {
+		if b.Type == "text" && b.Text != "" {
+			parts = append(parts, b.Text)
+		}
+	}
+	return strings.Join(parts, "\n"), blocks
+}
+
+// toolPaths pulls file paths out of a tool call's input.
+func toolPaths(raw json.RawMessage) []string {
+	var in map[string]any
+	if json.Unmarshal(raw, &in) != nil {
+		return nil
+	}
+	var out []string
+	for _, k := range []string{"file_path", "path", "notebook_path"} {
+		if v, ok := in[k].(string); ok && v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// Discover finds the conversations changed since the given time, newest
+// first. Subagent conversations are skipped.
+func Discover(claudeDir string, since time.Time) ([]Session, error) {
+	files, err := filepath.Glob(filepath.Join(claudeDir, "projects", "*", "*.jsonl"))
+	if err != nil {
+		return nil, err
+	}
+	var out []Session
+	for _, f := range files {
+		if strings.HasPrefix(filepath.Base(f), "agent-") {
+			continue
+		}
+		st, err := os.Stat(f)
+		if err != nil || st.ModTime().Before(since) {
+			continue
+		}
+		s, err := ReadSession(f)
+		if err != nil || s.Cwd == "" {
+			continue
+		}
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].LastActivity.After(out[j].LastActivity) })
+	return out, nil
+}
