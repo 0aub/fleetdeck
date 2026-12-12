@@ -1,0 +1,55 @@
+package fleet
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/0aub/fleetdeck/internal/config"
+)
+
+func writeSession(t *testing.T, claudeDir, id, cwd, prompt string) {
+	t.Helper()
+	p := filepath.Join(claudeDir, "projects", "p", id+".jsonl")
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	body := `{"type":"user","cwd":"` + cwd + `","message":{"role":"user","content":"` + prompt + `"}}` + "\n"
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCollectAndGroups(t *testing.T) {
+	home := t.TempDir()
+	claudeDir := filepath.Join(home, "claude")
+	t.Setenv("FLEETDECK_HOME", filepath.Join(home, "fd"))
+	t.Setenv("CLAUDE_CONFIG_DIR", claudeDir)
+
+	repo := filepath.Join(home, "code", "app")
+	os.MkdirAll(filepath.Join(repo, ".git"), 0o755)
+	writeSession(t, claudeDir, "11111111-1111-1111-1111-111111111111", repo, "fix login")
+	writeSession(t, claudeDir, "22222222-2222-2222-2222-222222222222", filepath.Join(home, "notes"), "write notes")
+
+	cfg := config.Default()
+	reg := &Registry{}
+	reg.Add(Managed{Name: "app-main", ID: "11111111-1111-1111-1111-111111111111", Cwd: repo})
+
+	entries, changed, err := Collect(&cfg, reg, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 || !changed {
+		t.Fatalf("want 2 entries and new colors, got %d, %v", len(entries), changed)
+	}
+	e, ok := Find(entries, "app-main")
+	if !ok || !e.Managed || e.Project != "app" || e.State != Stopped {
+		t.Fatalf("managed entry wrong: %+v", e)
+	}
+	if _, ok := Find(entries, "222222"); !ok {
+		t.Fatal("id prefix lookup failed")
+	}
+	groups := Groups(entries)
+	if len(groups) != 2 || groups[0].Project != "app" || groups[1].Project != "notes" {
+		t.Fatalf("groups wrong: %+v", groups)
+	}
+}

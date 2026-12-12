@@ -1,0 +1,201 @@
+package fleet
+
+import (
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/0aub/fleetdeck/internal/claude"
+	"github.com/0aub/fleetdeck/internal/config"
+	"github.com/0aub/fleetdeck/internal/project"
+)
+
+// Entry is one session on the board.
+type Entry struct {
+	Name         string    `json:"name"`
+	ID           string    `json:"id"`
+	Managed      bool      `json:"managed"`
+	Machine      string    `json:"machine"`
+	Project      string    `json:"project"`
+	Color        string    `json:"color"`
+	Touches      []string  `json:"touches,omitempty"`
+	State        State     `json:"state"`
+	Title        string    `json:"title,omitempty"`
+	LastReply    string    `json:"last_reply,omitempty"`
+	LastActivity time.Time `json:"last_activity"`
+	Cwd          string    `json:"cwd,omitempty"`
+}
+
+// Group is one project's sessions.
+type Group struct {
+	Project string
+	Color   string
+	Entries []Entry
+}
+
+// Collect builds this machine's board: every session active in the last
+// RecentDays plus every managed session, with project, color and state.
+// It reports whether new project colors were handed out, so the caller can
+// save the config.
+func Collect(cfg *config.Config, reg *Registry, now time.Time) ([]Entry, bool, error) {
+	claudeDir := config.ClaudeDir()
+	since := now.Add(-time.Duration(cfg.RecentDays) * 24 * time.Hour)
+	sessions, err := claude.Discover(claudeDir, since)
+	if err != nil {
+		return nil, false, err
+	}
+	seen := map[string]bool{}
+	for _, s := range sessions {
+		seen[s.ID] = true
+	}
+	// managed sessions stay on the board however old they are
+	for _, m := range reg.Sessions {
+		if seen[m.ID] {
+			continue
+		}
+		if p := findTranscript(claudeDir, m.ID); p != "" {
+			if s, err := claude.ReadSession(p); err == nil {
+				sessions = append(sessions, s)
+				seen[s.ID] = true
+				continue
+			}
+		}
+		sessions = append(sessions, claude.Session{ID: m.ID, Cwd: m.Cwd, Title: m.Name})
+	}
+
+	running := claude.FindRunning(claudeDir)
+	newest := newestPerCwd(sessions)
+	res := project.NewResolver()
+	names := nameTaker{reg: reg, used: map[string]bool{}}
+	for _, m := range reg.Sessions {
+		names.used[m.Name] = true
+	}
+
+	var out []Entry
+	changed := false
+	for _, s := range sessions {
+		e := Entry{
+			ID: s.ID, Machine: cfg.Machine, Title: s.Title, Cwd: s.Cwd,
+			LastActivity: s.LastActivity, LastReply: s.LastReply,
+		}
+		if m, ok := reg.ByID(s.ID); ok {
+			e.Name, e.Managed = m.Name, true
+			e.Project = m.Project
+		} else {
+			e.Name = names.take(s)
+		}
+		if e.Project == "" {
+			e.Project = res.Of(s.Cwd)
+		}
+		e.Touches = res.Touches(e.Project, s.Touched)
+		c, isNew := ColorFor(cfg.ProjectColors, e.Project)
+		e.Color, changed = c.String(), changed || isNew
+		e.State = Infer(s, running.IsRunning(s, newest[filepath.Clean(s.Cwd)] == s.ID), now)
+		out = append(out, e)
+	}
+	return out, changed, nil
+}
+
+// findTranscript finds a conversation file by id in any project folder.
+func findTranscript(claudeDir, id string) string {
+	m, _ := filepath.Glob(filepath.Join(claudeDir, "projects", "*", id+".jsonl"))
+	if len(m) > 0 {
+		if _, err := os.Stat(m[0]); err == nil {
+			return m[0]
+		}
+	}
+	return ""
+}
+
+func newestPerCwd(ss []claude.Session) map[string]string {
+	best := map[string]claude.Session{}
+	for _, s := range ss {
+		k := filepath.Clean(s.Cwd)
+		if b, ok := best[k]; !ok || s.LastActivity.After(b.LastActivity) {
+			best[k] = s
+		}
+	}
+	out := map[string]string{}
+	for k, s := range best {
+		out[k] = s.ID
+	}
+	return out
+}
+
+// nameTaker gives unmanaged sessions short, unique display names made from
+// their titles. They are only for reading the board; adopting a session
+// gives it a permanent name.
+type nameTaker struct {
+	reg  *Registry
+	used map[string]bool
+}
+
+func (n nameTaker) take(s claude.Session) string {
+	base := slug(s.Title)
+	if len(base) > 24 {
+		base = strings.TrimRight(base[:24], "-")
+	}
+	if base == "" {
+		base = s.ID[:8]
+	}
+	name := base
+	if n.used[name] {
+		name = base + "-" + s.ID[:4]
+	}
+	n.used[name] = true
+	return name
+}
+
+// Groups sorts the board into projects (alphabetical), and each project's
+// sessions by state (waiting first) and then by most recent activity.
+func Groups(entries []Entry) []Group {
+	by := map[string]*Group{}
+	var order []string
+	for _, e := range entries {
+		g, ok := by[e.Project]
+		if !ok {
+			g = &Group{Project: e.Project, Color: e.Color}
+			by[e.Project] = g
+			order = append(order, e.Project)
+		}
+		g.Entries = append(g.Entries, e)
+	}
+	sort.Strings(order)
+	out := make([]Group, 0, len(order))
+	for _, p := range order {
+		g := by[p]
+		sort.SliceStable(g.Entries, func(i, j int) bool {
+			a, b := g.Entries[i], g.Entries[j]
+			if a.State.Rank() != b.State.Rank() {
+				return a.State.Rank() < b.State.Rank()
+			}
+			return a.LastActivity.After(b.LastActivity)
+		})
+		out = append(out, *g)
+	}
+	return out
+}
+
+// Find looks a session up by name, by full id, or by an id prefix of at
+// least 6 characters.
+func Find(entries []Entry, ref string) (Entry, bool) {
+	for _, e := range entries {
+		if e.Name == ref || e.ID == ref {
+			return e, true
+		}
+	}
+	if len(ref) >= 6 {
+		var hit []Entry
+		for _, e := range entries {
+			if strings.HasPrefix(e.ID, ref) {
+				hit = append(hit, e)
+			}
+		}
+		if len(hit) == 1 {
+			return hit[0], true
+		}
+	}
+	return Entry{}, false
+}
