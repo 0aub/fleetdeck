@@ -1,0 +1,105 @@
+package ui
+
+import (
+	"fmt"
+	"io"
+	"strings"
+)
+
+// bannerArt is the fleetdeck name in the "ANSI Shadow" figlet font.
+var bannerArt = []string{
+	`███████╗██╗     ███████╗███████╗████████╗██████╗ ███████╗ ██████╗██╗  ██╗`,
+	`██╔════╝██║     ██╔════╝██╔════╝╚══██╔══╝██╔══██╗██╔════╝██╔════╝██║ ██╔╝`,
+	`█████╗  ██║     █████╗  █████╗     ██║   ██║  ██║█████╗  ██║     █████╔╝ `,
+	`██╔══╝  ██║     ██╔══╝  ██╔══╝     ██║   ██║  ██║██╔══╝  ██║     ██╔═██╗ `,
+	`██║     ███████╗███████╗███████╗   ██║   ██████╔╝███████╗╚██████╗██║  ██╗`,
+	`╚═╝     ╚══════╝╚══════╝╚══════╝   ╚═╝   ╚═════╝ ╚══════╝ ╚═════╝╚═╝  ╚═╝`,
+}
+
+// smallArt is used when the terminal is too narrow for the full banner.
+var smallArt = []string{
+	`  __ _         _      _        _   `,
+	` / _| |___ ___| |_ __| |___ __| |__`,
+	`|  _| / -_) -_)  _/ _' / -_) _| / /`,
+	`|_| |_\___\___|\__\__,_\___\__|_\_\`,
+}
+
+// Tagline is the one-line description under the banner.
+const Tagline = "let any Claude chat see and steer your Claude Code sessions"
+
+// BannerLines returns the banner that fits width, colored with the name
+// gradient. Every column has one color, so the gradient runs left to right.
+// visible limits how many columns are drawn (for the reveal animation);
+// pass -1 for all of them.
+func BannerLines(width, visible int) []string {
+	art := bannerArt
+	if width < 76 {
+		art = smallArt
+	}
+	cols := 0
+	for _, l := range art {
+		if n := len([]rune(l)); n > cols {
+			cols = n
+		}
+	}
+	if visible < 0 || visible > cols {
+		visible = cols
+	}
+	out := make([]string, len(art))
+	for i, line := range art {
+		runes := []rune(line)
+		var sb strings.Builder
+		for x := 0; x < cols; x++ {
+			r := ' '
+			if x < len(runes) {
+				r = runes[x]
+			}
+			if x >= visible || r == ' ' {
+				sb.WriteRune(' ')
+				continue
+			}
+			c := Lerp(AccentA, AccentB, float64(x)/float64(cols-1))
+			if Enabled {
+				fmt.Fprintf(&sb, "\x1b[38;2;%d;%d;%dm%c", c.R, c.G, c.B, r)
+			} else {
+				sb.WriteRune(r)
+			}
+		}
+		if Enabled {
+			sb.WriteString("\x1b[39m")
+		}
+		out[i] = strings.TrimRight(sb.String(), " ")
+	}
+	return out
+}
+
+// BannerWidth is the number of columns the banner takes at this width.
+func BannerWidth(width int) int {
+	if width < 76 {
+		return len([]rune(smallArt[1]))
+	}
+	return len([]rune(bannerArt[0]))
+}
+
+// PrintBanner writes the banner and the tagline with the version on the
+// right, without animation.
+func PrintBanner(w io.Writer, version string) {
+	width := Width()
+	for _, l := range BannerLines(width, -1) {
+		fmt.Fprintln(w, l)
+	}
+	fmt.Fprintln(w, taglineLine(width, version))
+}
+
+func taglineLine(width int, version string) string {
+	bw := BannerWidth(width)
+	left := "  " + Tagline
+	if width < 76 {
+		left = "  " + "see and steer your Claude Code sessions"
+	}
+	gap := bw - len([]rune(left)) - len(version)
+	if gap < 2 {
+		gap = 2
+	}
+	return Dim(left) + strings.Repeat(" ", gap) + Fg(Faint, version)
+}
