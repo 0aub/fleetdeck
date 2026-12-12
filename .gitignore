@@ -1,0 +1,12 @@
+# build output
+/dist/
+/fleetdeck
+/fleetdeck.exe
+*.test
+*.out
+
+# editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
