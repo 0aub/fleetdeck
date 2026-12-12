@@ -144,7 +144,8 @@ func (s *Session) apply(l line, aiTitle, summary *string, openTools, touched map
 			if b.Type == "tool_use" {
 				openTools[b.ID] = true
 				for _, p := range toolPaths(b.Input) {
-					if filepath.IsAbs(p) {
+					// "/..." counts too: a WSL or remote path seen from another OS
+					if filepath.IsAbs(p) || strings.HasPrefix(p, "/") {
 						touched[filepath.Clean(p)] = true
 					}
 				}

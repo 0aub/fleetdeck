@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,7 +14,8 @@ func writeSession(t *testing.T, claudeDir, id, cwd, prompt string) {
 	t.Helper()
 	p := filepath.Join(claudeDir, "projects", "p", id+".jsonl")
 	os.MkdirAll(filepath.Dir(p), 0o755)
-	body := `{"type":"user","cwd":"` + cwd + `","message":{"role":"user","content":"` + prompt + `"}}` + "\n"
+	c, _ := json.Marshal(cwd)
+	body := `{"type":"user","cwd":` + string(c) + `,"message":{"role":"user","content":"` + prompt + `"}}` + "\n"
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
