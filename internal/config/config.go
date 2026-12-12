@@ -1,0 +1,133 @@
+// Package config holds fleetdeck's settings for this machine and where its
+// files live on each operating system.
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Sharing modes: what this machine publishes to the hub.
+const (
+	ShareFull   = "full"   // state plus the latest replies
+	ShareStatus = "status" // state only, no conversation text leaves the machine
+)
+
+// Config is fleetdeck's settings for one machine. It is stored as
+// config.json in Dir().
+type Config struct {
+	// Machine is this machine's name on the board. Defaults to the hostname.
+	Machine string `json:"machine"`
+	// Hub is the private GitHub repo shared by all machines, "owner/repo".
+	Hub string `json:"hub,omitempty"`
+	// Sharing is ShareFull or ShareStatus.
+	Sharing string `json:"sharing"`
+	// ProjectColors maps a project name to its color, "#RRGGBB". Colors are
+	// handed out on first sight and kept, so a project keeps its color.
+	ProjectColors map[string]string `json:"project_colors,omitempty"`
+	// RecentDays limits discovery to sessions active in the last N days.
+	RecentDays int `json:"recent_days"`
+}
+
+// Dir is the folder for fleetdeck's own files on this machine:
+// FLEETDECK_HOME if set, otherwise the OS config folder plus "fleetdeck"
+// (~/.config/fleetdeck, ~/Library/Application Support/fleetdeck, %AppData%\fleetdeck).
+func Dir() string {
+	if d := os.Getenv("FLEETDECK_HOME"); d != "" {
+		return d
+	}
+	if d, err := os.UserConfigDir(); err == nil {
+		return filepath.Join(d, "fleetdeck")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".fleetdeck")
+}
+
+// ClaudeDir is Claude Code's data folder: CLAUDE_CONFIG_DIR if set,
+// otherwise ~/.claude.
+func ClaudeDir() string {
+	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
+		return d
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".claude")
+}
+
+// Path is the config file's location.
+func Path() string { return filepath.Join(Dir(), "config.json") }
+
+// Default returns the settings a new machine starts with.
+func Default() Config {
+	host, _ := os.Hostname()
+	host = strings.ToLower(strings.TrimSpace(host))
+	if i := strings.IndexByte(host, '.'); i > 0 {
+		host = host[:i]
+	}
+	if host == "" {
+		host = "this-machine"
+	}
+	return Config{Machine: host, Sharing: ShareFull, RecentDays: 3, ProjectColors: map[string]string{}}
+}
+
+// Load reads the config file. A missing file gives the defaults.
+func Load() (Config, error) {
+	c := Default()
+	b, err := os.ReadFile(Path())
+	if errors.Is(err, os.ErrNotExist) {
+		return c, nil
+	}
+	if err != nil {
+		return c, err
+	}
+	if err := json.Unmarshal(b, &c); err != nil {
+		return c, err
+	}
+	if c.ProjectColors == nil {
+		c.ProjectColors = map[string]string{}
+	}
+	if c.Sharing != ShareStatus {
+		c.Sharing = ShareFull
+	}
+	if c.RecentDays <= 0 {
+		c.RecentDays = 3
+	}
+	return c, nil
+}
+
+// Save writes the config file atomically.
+func (c Config) Save() error {
+	if err := os.MkdirAll(Dir(), 0o700); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	return WriteFileAtomic(Path(), append(b, '\n'), 0o600)
+}
+
+// WriteFileAtomic writes to a temporary file next to path and renames it,
+// so readers never see a half-written file.
+func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), perm); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
