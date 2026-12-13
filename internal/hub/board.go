@@ -35,9 +35,11 @@ func BuildBoard(remotes []Remote, colors map[string]string, now time.Time) (file
 func renderBoard(remotes []Remote, colors map[string]string, stamp, now time.Time) map[string][]byte {
 	var all []fleet.Entry
 	var machines []Machine
+	var results [][]Result
 	for _, r := range remotes {
 		machines = append(machines, r.Machine)
 		all = append(all, r.Sessions...)
+		results = append(results, r.Results)
 	}
 	sort.Slice(machines, func(i, j int) bool { return machines[i].Name < machines[j].Name })
 	sort.SliceStable(all, func(i, j int) bool { return all[i].Name < all[j].Name })
@@ -57,12 +59,12 @@ func renderBoard(remotes []Remote, colors map[string]string, stamp, now time.Tim
 		}
 		files["colors/"+fileSlug(p)+".svg"] = []byte(colorBar(c))
 	}
-	files["board.md"] = []byte(boardMarkdown(all, machines, stamp, now))
+	files["board.md"] = []byte(boardMarkdown(all, machines, results, stamp, now))
 	files["README.md"] = []byte("This branch is written by fleetdeck. See [board.md](board.md).\n")
 	return files
 }
 
-func boardMarkdown(all []fleet.Entry, machines []Machine, stamp, now time.Time) string {
+func boardMarkdown(all []fleet.Entry, machines []Machine, remotesResults [][]Result, stamp, now time.Time) string {
 	var b strings.Builder
 	waiting, managed := 0, 0
 	for _, e := range all {
@@ -126,6 +128,26 @@ func boardMarkdown(all []fleet.Entry, machines []Machine, stamp, now time.Time) 
 			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", cell(e.Name), cell(e.Project), cell(e.Machine), e.State, clock(e.LastActivity))
 		}
 		b.WriteString("\n</details>\n\n")
+	}
+
+	var results []Result
+	for _, r := range remotesResults {
+		results = append(results, r...)
+	}
+	if len(results) > 0 {
+		sort.SliceStable(results, func(i, j int) bool { return results[i].At.After(results[j].At) })
+		if len(results) > 10 {
+			results = results[:10]
+		}
+		b.WriteString("## Recent requests\n\n| Time | Session | From | Action | Result |\n|---|---|---|---|---|\n")
+		for _, r := range results {
+			res := r.Result
+			if r.Detail != "" {
+				res += ": " + r.Detail
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", clock(r.At), cell(r.Session), cell(r.From), r.Action, cell(clip(res, 160)))
+		}
+		b.WriteString("\n")
 	}
 
 	b.WriteString("## Machines\n\n| Machine | OS | Sharing | Sessions | Last report |\n|---|---|---|---|---|\n")

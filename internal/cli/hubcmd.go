@@ -132,7 +132,7 @@ func runSync(cfg *config.Config) error {
 		return err
 	}
 	sp := ui.StartSpinner("syncing with " + cfg.Hub + " …")
-	rep, err := syncer.Round(cfg, reg, Version, nil)
+	rep, err := syncer.Round(cfg, reg, Version, syncer.Options{Requests: true})
 	if err != nil {
 		sp.Done(false, "sync failed")
 		return err

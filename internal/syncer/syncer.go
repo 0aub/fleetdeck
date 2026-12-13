@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/0aub/fleetdeck/internal/actions"
 	"github.com/0aub/fleetdeck/internal/config"
 	"github.com/0aub/fleetdeck/internal/fleet"
 	"github.com/0aub/fleetdeck/internal/hub"
@@ -40,6 +41,7 @@ type Report struct {
 	Machines        int
 	Sessions        int
 	Entries         []fleet.Entry // this machine's sessions
+	Results         []hub.Result  // requests handled in this round
 }
 
 func statePath() string { return filepath.Join(config.Dir(), "sync-state.json") }
@@ -47,9 +49,16 @@ func statePath() string { return filepath.Join(config.Dir(), "sync-state.json") 
 // CachePath is where the last round's hub data is kept.
 func CachePath() string { return filepath.Join(config.Dir(), "remotes.json") }
 
-// Round runs one sync round. hook, when not nil, runs after the hub is up
-// to date and before the board is built (used to process requests).
-func Round(cfg *config.Config, reg *fleet.Registry, version string, hook func(h *hub.Hub, entries []fleet.Entry) error) (Report, error) {
+// Options controls a round.
+type Options struct {
+	// Requests handles controller requests for this machine's sessions.
+	Requests bool
+	// Runner carries out requests; nil uses the real one.
+	Runner actions.Runner
+}
+
+// Round runs one sync round.
+func Round(cfg *config.Config, reg *fleet.Registry, version string, opts Options) (Report, error) {
 	var rep Report
 	if cfg.Hub == "" {
 		return rep, errors.New("no hub set up yet (run `fleetdeck hub connect OWNER/REPO`)")
@@ -85,14 +94,26 @@ func Round(cfg *config.Config, reg *fleet.Registry, version string, hook func(h 
 	}
 	rep.Entries = entries
 
-	if hook != nil {
-		if err := hook(h, entries); err != nil {
+	if opts.Requests {
+		run := opts.Runner
+		if run == nil {
+			run = actions.Live{Cfg: *cfg}
+		}
+		res, err := actions.Process(h, *cfg, reg, entries, run)
+		rep.Results = res
+		if err != nil {
 			return rep, err
+		}
+		if len(res) > 0 { // states may have changed
+			if fresh, _, err := fleet.Collect(cfg, reg, time.Now()); err == nil {
+				entries = fresh
+				rep.Entries = fresh
+			}
 		}
 	}
 
 	st := loadState()
-	files, hash := hub.StatusFiles(*cfg, version, entries, now)
+	files, hash := hub.StatusFiles(*cfg, version, entries, actions.RecentResults(), now)
 	if hash != st.StatusHash || now.Sub(st.StatusAt) >= hub.HeartbeatEvery {
 		if err := h.Publish(hub.StatusBranch(cfg.Machine), files, "Status of "+cfg.Machine); err != nil {
 			return rep, err

@@ -35,14 +35,14 @@ func TestStatusOnlySharesNoText(t *testing.T) {
 func TestStatusHashIgnoresTime(t *testing.T) {
 	cfg := config.Default()
 	cfg.Machine = "a"
-	_, h1 := StatusFiles(cfg, "v1", sample(), time.Now())
-	_, h2 := StatusFiles(cfg, "v1", sample(), time.Now().Add(time.Hour))
+	_, h1 := StatusFiles(cfg, "v1", sample(), nil, time.Now())
+	_, h2 := StatusFiles(cfg, "v1", sample(), nil, time.Now().Add(time.Hour))
 	if h1 != h2 {
 		t.Fatal("hash changed with only the time")
 	}
 	changed := sample()
 	changed[0].State = fleet.Idle
-	if _, h3 := StatusFiles(cfg, "v1", changed, time.Now()); h3 == h1 {
+	if _, h3 := StatusFiles(cfg, "v1", changed, nil, time.Now()); h3 == h1 {
 		t.Fatal("hash did not change with the state")
 	}
 }
@@ -60,7 +60,7 @@ func TestReadRemotesMarksOffline(t *testing.T) {
 	}{{"fresh", now}, {"stale", now.Add(-time.Hour)}} {
 		cfg := config.Default()
 		cfg.Machine = m.name
-		files, _ := StatusFiles(cfg, "v1", sample(), m.at)
+		files, _ := StatusFiles(cfg, "v1", sample(), nil, m.at)
 		if err := h.Publish(StatusBranch(m.name), files, "s"); err != nil {
 			t.Fatal(err)
 		}

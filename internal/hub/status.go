@@ -63,7 +63,7 @@ func clip(s string, n int) string {
 
 // StatusFiles builds the files of a machine's status branch. The hash leaves
 // out the time of the update, so an unchanged machine can skip publishing.
-func StatusFiles(cfg config.Config, version string, entries []fleet.Entry, now time.Time) (files map[string][]byte, hash string) {
+func StatusFiles(cfg config.Config, version string, entries []fleet.Entry, results []Result, now time.Time) (files map[string][]byte, hash string) {
 	shared := ForSharing(entries, cfg.Sharing)
 	sort.Slice(shared, func(i, j int) bool { return shared[i].Name < shared[j].Name })
 	m := Machine{
@@ -74,8 +74,15 @@ func StatusFiles(cfg config.Config, version string, entries []fleet.Entry, now t
 	stable, _ := json.Marshal(m) // without the time
 	m.Updated = now.UTC()
 	machine, _ := json.MarshalIndent(m, "", "  ")
-	files = map[string][]byte{"machine.json": append(machine, '\n'), "sessions.json": append(sessions, '\n')}
-	return files, HashFiles(map[string][]byte{"m": stable, "s": sessions})
+	if len(results) > 20 {
+		results = results[len(results)-20:]
+	}
+	if results == nil {
+		results = []Result{}
+	}
+	res, _ := json.MarshalIndent(results, "", "  ")
+	files = map[string][]byte{"machine.json": append(machine, '\n'), "sessions.json": append(sessions, '\n'), "results.json": append(res, '\n')}
+	return files, HashFiles(map[string][]byte{"m": stable, "s": sessions, "r": res})
 }
 
 // osName says "wsl" for Linux running inside Windows.
@@ -90,6 +97,7 @@ func osName() string {
 type Remote struct {
 	Machine  Machine
 	Sessions []fleet.Entry
+	Results  []Result
 }
 
 // ReadRemotes fetches every machine's status branch and reads it. Sessions
@@ -111,6 +119,9 @@ func (h *Hub) ReadRemotes(now time.Time) ([]Remote, error) {
 		}
 		if sb, err := h.ReadFile(b, "sessions.json"); err == nil {
 			_ = json.Unmarshal(sb, &r.Sessions)
+		}
+		if rb, err := h.ReadFile(b, "results.json"); err == nil {
+			_ = json.Unmarshal(rb, &r.Results)
 		}
 		if r.Machine.Offline(now) {
 			for i := range r.Sessions {

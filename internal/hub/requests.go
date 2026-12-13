@@ -30,6 +30,18 @@ type Request struct {
 	Text    string
 }
 
+// Result is what happened to one request, as shown on the board.
+type Result struct {
+	At      time.Time `json:"at"`
+	Machine string    `json:"machine"`
+	Session string    `json:"session"`
+	From    string    `json:"from"`
+	Action  string    `json:"action"`
+	Result  string    `json:"result"`
+	Detail  string    `json:"detail,omitempty"`
+	File    string    `json:"file,omitempty"`
+}
+
 // Results of handling a request.
 const (
 	Delivered = "delivered"
