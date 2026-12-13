@@ -51,3 +51,17 @@ func TestAge(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderBoardSkipsAllWaitingProject(t *testing.T) {
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	entries := []fleet.Entry{
+		{Name: "qalam-paper", Project: "qalam", State: fleet.Waiting, Managed: true, LastActivity: now},
+		{Name: "api", Project: "site", State: fleet.Idle, Managed: true, LastActivity: now},
+	}
+	var b strings.Builder
+	renderBoard(&b, entries, boardOptions{Title: "t", Width: 100, Now: now})
+	out := b.String()
+	if strings.Count(out, "qalam") != 1 {
+		t.Fatalf("qalam should appear once, under waiting:\n%s", out)
+	}
+}

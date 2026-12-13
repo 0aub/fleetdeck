@@ -59,14 +59,21 @@ func renderBoard(w io.Writer, entries []fleet.Entry, o boardOptions) {
 
 	unmanaged := false
 	for _, g := range fleet.Groups(entries) {
-		bar := ui.Fg(ui.Hex(g.Color), ui.BarGlyph)
-		fmt.Fprintln(w, "  "+bar+" "+ui.Fg(ui.Hex(g.Color), ui.Bold(g.Project)))
+		var rows []string
 		for _, e := range g.Entries {
 			if e.State == fleet.Waiting {
 				continue // already listed at the top
 			}
-			fmt.Fprintln(w, row(e, o, width))
+			rows = append(rows, row(e, o, width))
 			unmanaged = unmanaged || !e.Managed
+		}
+		if len(rows) == 0 {
+			continue // every session of this project is waiting
+		}
+		bar := ui.Fg(ui.Hex(g.Color), ui.BarGlyph)
+		fmt.Fprintln(w, "  "+bar+" "+ui.Fg(ui.Hex(g.Color), ui.Bold(g.Project)))
+		for _, r := range rows {
+			fmt.Fprintln(w, r)
 		}
 		fmt.Fprintln(w)
 	}
