@@ -20,7 +20,8 @@ var (
 	procGetExitCodeProcess = kernel32.NewProc("GetExitCodeProcess")
 )
 
-func processAlive(pid int) bool {
+// ProcessAlive reports whether a process with this pid is running.
+func ProcessAlive(pid int) bool {
 	h, err := syscall.OpenProcess(processQueryLimitedInformation, false, uint32(pid))
 	if err != nil {
 		return false

@@ -48,7 +48,7 @@ func fromSessionFiles(claudeDir string, r Running) {
 			continue
 		}
 		pid := intField(m, "pid", "processId")
-		if pid <= 0 || !processAlive(pid) {
+		if pid <= 0 || !ProcessAlive(pid) {
 			continue
 		}
 		if id := strField(m, "sessionId", "session_id", "id"); id != "" {

@@ -44,4 +44,5 @@ func fromProcessTable(r Running) {
 	}
 }
 
-func processAlive(pid int) bool { return syscall.Kill(pid, 0) == nil }
+// ProcessAlive reports whether a process with this pid is running.
+func ProcessAlive(pid int) bool { return syscall.Kill(pid, 0) == nil }
