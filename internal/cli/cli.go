@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 )
 
@@ -82,6 +83,7 @@ func init() {
 			short: "show or change this machine's settings",
 			long:  "sharing full: the hub gets each session's state and latest reply.\nsharing status: only names, projects, states and times leave this machine.",
 			run:   cmdConfig},
+		{name: "update", usage: "[--check]", short: "install the latest release", run: cmdUpdate},
 		{name: "version", short: "print the version", run: cmdVersion},
 		{name: "help", usage: "[COMMAND]", short: "help for fleetdeck or one command", run: cmdHelp},
 	}
@@ -89,6 +91,9 @@ func init() {
 
 // Run runs one fleetdeck command and returns the process exit code.
 func Run(args []string) int {
+	if runtime.GOOS == "windows" {
+		removeOldBinary()
+	}
 	if len(args) == 0 {
 		return report(cmdHome())
 	}
