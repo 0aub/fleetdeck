@@ -65,11 +65,32 @@ fleetdeck init
 ```
 
 Five questions: this machine's name, what it shares, the hub repo, which
-sessions to manage, and which Claude chat may steer them. At the end it prints
-a message to paste into that chat. That's the whole setup for the chat side:
-it reads the hub through its GitHub connector.
+sessions to manage, and which Claude chat may steer them.
 
 On your other machines, install and run `fleetdeck init` with the same hub.
+
+## Connect a Claude chat
+
+There are two ways, depending on what the chat can do.
+
+**The Claude desktop app or Claude Code: `fleetdeck mcp` (recommended).**
+fleetdeck runs as a tool server on your machine, and the chat gets tools:
+`fleet_board`, `fleet_session`, `fleet_send`, `fleet_nudge`, `fleet_restart`,
+`fleet_stop` and `fleet_requests`. Print the exact setup for your machine:
+
+```sh
+fleetdeck mcp config              # acts as you, reaches every session
+fleetdeck mcp config --as duet    # acts as the controller "duet", within its scope
+```
+
+Sessions on this machine are reached right away; sessions on other machines
+through the hub, within a minute.
+
+**A chat that can write to GitHub: through the hub.** `fleetdeck controller
+add` prints a message to paste into the chat. The chat reads the board from
+the hub and asks for actions by adding small files to it. This needs a GitHub
+tool that can create files. Claude's built-in GitHub connector is read-only:
+with it, a chat can read the board but can't steer sessions.
 
 ## Using it
 
@@ -101,7 +122,7 @@ project: my-app
 
 ### Controllers
 
-A controller is a Claude chat allowed to steer sessions. Each has a scope:
+A controller is a named Claude chat allowed to steer sessions. Each has a scope:
 
 ```sh
 fleetdeck controller add duet "*"                  # everything
@@ -111,11 +132,12 @@ fleetdeck controller list
 fleetdeck controller rm reviewer
 ```
 
-A controller reads `board.md` on the hub's `board` branch, and asks for an
-action by adding a small file under `requests/` on `main`. The machine that
-runs the session checks the scope, carries it out within a minute, and files
-the result under `done/`. Full instructions for the chat are in the hub's
-`CONTROLLER.md`, written by fleetdeck.
+Through `fleetdeck mcp --as NAME`, or through the hub: a controller reads
+`board.md` on the hub's `board` branch, and asks for an action by adding a
+small file under `requests/` on `main`. The machine that runs the session
+checks the scope, carries it out within a minute, and files the result under
+`done/`. Full instructions for the chat are in the hub's `CONTROLLER.md`,
+written by fleetdeck.
 
 A message always reaches the session marked as coming from the controller,
 never as your approval.
