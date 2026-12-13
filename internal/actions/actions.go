@@ -155,6 +155,17 @@ func handle(r hub.Request, e fleet.Entry, ctl hub.Controllers, cfg config.Config
 	return hub.Refused, "unknown action"
 }
 
+// Do carries out one action right away for a session on this machine, with
+// the same checks as a request through the hub, and logs the result. The
+// MCP server uses it for sessions that run here.
+func Do(from, action, text string, e fleet.Entry, ctl hub.Controllers, cfg config.Config, reg *fleet.Registry, run Runner) hub.Result {
+	r := hub.Request{Session: e.Name, From: from, Action: action, Text: text}
+	res := hub.Result{At: time.Now().UTC(), Machine: cfg.Machine, Session: e.Name, From: from, Action: action}
+	res.Result, res.Detail = handle(r, e, ctl, cfg, reg, run)
+	appendLog([]hub.Result{res})
+	return res
+}
+
 // LogPath keeps this machine's recent results.
 func LogPath() string { return filepath.Join(config.Dir(), "results.json") }
 
