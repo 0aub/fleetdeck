@@ -2,40 +2,169 @@
 
 **Let any Claude chat see and steer your Claude Code sessions, on every machine you own.**
 
-> Work in progress. The first release is planned for December 2026.
-> See [ROADMAP.md](ROADMAP.md).
+<p align="center"><img src="docs/images/home.png" width="720" alt="fleetdeck home screen"></p>
 
-Claude Code sessions run on your machines. Claude chats (Claude Duet, claude.ai,
-the desktop app) run in the cloud and can't reach them. fleetdeck connects the
-two through a private GitHub repo that you own:
+Claude Code sessions run on your machines. Claude chats (Claude Duet,
+claude.ai, the desktop app) run in the cloud and can't reach them. fleetdeck
+connects the two through a private GitHub repo that you own, called the hub.
 
-- **See** every session on every machine: project, state, latest reply
-- **Steer** them from any Claude chat: message, nudge, restart, stop
+- **See** every session on every machine: its project, state and latest reply
+- **Steer** them from any Claude chat: send a message, nudge, restart, stop
 - **Scope** each chat to some sessions or all of them
-- **Keep them alive**: restart after crashes, start at login
+- **Keep them alive**: they reopen after a crash or a reboot, with their names and Remote Control on
 
-Nothing goes to the fleetdeck author. Your sessions' data only goes to your
-own private hub repo, and you choose per machine whether replies are shared or
-only states.
+Nothing is sent to the fleetdeck author. Your sessions' data goes only to your
+own private hub, and each machine chooses whether it shares replies or only
+states.
 
-## What works today
+## The board
+
+Every session, grouped by project, each project with its own color. Sessions
+that are waiting for you come first.
+
+<p align="center"><img src="docs/images/status.png" width="720" alt="fleetdeck status"></p>
+
+`fleetdeck watch` keeps it on screen and redraws it every 2 seconds.
+`fleetdeck dashboard` opens the same board in your browser, with buttons to
+message, nudge, restart or stop a session:
+
+<p align="center"><img src="docs/images/dashboard.png" width="820" alt="fleetdeck dashboard"></p>
+
+States:
+
+| State   | Meaning |
+|---------|---------|
+| working | active in the last 2 minutes |
+| waiting | its last reply asks you something, or a tool call waits for approval |
+| idle    | running, quiet, not asking anything |
+| stopped | no process |
+| offline | its machine hasn't reported in for 15 minutes |
+
+## Install
+
+Linux, macOS and WSL:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/0aub/fleetdeck/main/install.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/0aub/fleetdeck/main/install.ps1 | iex
+```
+
+Both download one program, check its SHA-256 against the release, and put it
+in your user folder. You need `git`. To create the hub for you, the
+[GitHub CLI](https://cli.github.com) (`gh`) helps but isn't required.
+
+## Set up
+
+```sh
+fleetdeck init
+```
+
+Five questions: this machine's name, what it shares, the hub repo, which
+sessions to manage, and which Claude chat may steer them. At the end it prints
+a message to paste into that chat. That's the whole setup for the chat side:
+it reads the hub through its GitHub connector.
+
+On your other machines, install and run `fleetdeck init` with the same hub.
+
+## Using it
+
+```sh
+fleetdeck status                    # the board
+fleetdeck watch                     # the board, kept open
+fleetdeck dashboard                 # the board in your browser
+fleetdeck adopt SESSION --name api  # manage a session under a permanent name
+fleetdeck send api "run the tests"  # message a session on any machine
+fleetdeck nudge api                 # tell it to read its messages and carry on
+fleetdeck up                        # open every managed session (after a crash)
+fleetdeck stop api                  # stop and pause it; up skips paused ones
+fleetdeck help                      # everything else
+```
+
+### Managed sessions
+
+fleetdeck sees every Claude Code session from the last few days. Adopting one
+gives it a permanent name and lets fleetdeck reopen it. Each opens in a tab of
+one terminal window (Windows Terminal, macOS Terminal, or tmux on Linux),
+colored by project, with Remote Control on under the same name.
+
+A session belongs to the git repo it was started in. For a session started in
+a folder above several repos, put a `.fleetdeck` file in that folder:
 
 ```
-fleetdeck            home screen
-fleetdeck status     the board: every session, grouped by project
-fleetdeck list       sessions as a table, with ids
-fleetdeck adopt X    manage a session under a permanent name
-fleetdeck rm NAME    stop managing it (the conversation is kept)
-fleetdeck set NAME project P   move it under another project
-fleetdeck color P blue         change a project's color
+project: my-app
 ```
 
-Build from source (Go 1.22+):
+### Controllers
+
+A controller is a Claude chat allowed to steer sessions. Each has a scope:
+
+```sh
+fleetdeck controller add duet "*"                  # everything
+fleetdeck controller add architect "my-app-*"       # sessions by name
+fleetdeck controller add reviewer "project:my-app" "!research"
+fleetdeck controller list
+fleetdeck controller rm reviewer
+```
+
+A controller reads `board.md` on the hub's `board` branch, and asks for an
+action by adding a small file under `requests/` on `main`. The machine that
+runs the session checks the scope, carries it out within a minute, and files
+the result under `done/`. Full instructions for the chat are in the hub's
+`CONTROLLER.md`, written by fleetdeck.
+
+A message always reaches the session marked as coming from the controller,
+never as your approval.
+
+### Keeping it running
+
+```sh
+fleetdeck autostart on   # reopen sessions and start the daemon at sign-in
+fleetdeck daemon         # is the daemon running?
+```
+
+The daemon syncs with the hub every minute: it publishes this machine's
+sessions, carries out requests, and rebuilds the board. A session that crashes
+restarts in its tab, up to 3 times an hour.
+
+### Sharing
+
+```sh
+fleetdeck config sharing status   # this machine shares names and states only
+fleetdeck config sharing full     # titles and latest replies too (default)
+```
+
+Use `status` on a machine whose work shouldn't leave it, such as a work
+computer. Folder paths are never shared.
+
+## How it works
 
 ```
+ your machines                         GitHub (private)              Claude chats
+ ┌──────────────────┐   every minute   ┌────────────────────┐  reads  ┌──────────────┐
+ │ fleetdeck daemon │ ───────────────▶ │ hub repo           │ ◀────── │ Duet,        │
+ │ Claude Code      │   status, board  │  board   (status)  │         │ claude.ai,   │
+ │ sessions         │ ◀─────────────── │  main    (requests)│ ──────▶ │ desktop app  │
+ └──────────────────┘     requests     └────────────────────┘  writes └──────────────┘
+```
+
+- Each machine force-pushes its own `status/<machine>` branch, so machines never conflict and old status doesn't pile up.
+- The `board` branch holds `board.md`, made for a chat to read in one file.
+- Requests are plain files on `main`, so you can read every request a chat made, and when.
+
+## Build from source
+
+Go 1.22 or newer, no other dependencies:
+
+```sh
 git clone https://github.com/0aub/fleetdeck
 cd fleetdeck
-make build        # ./dist/fleetdeck
+make build    # ./dist/fleetdeck
+make check    # format, vet, tests
 ```
 
 ## License
