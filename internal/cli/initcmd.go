@@ -97,12 +97,16 @@ func cmdInit(args []string) error {
 		fmt.Println(ui.Dim("    no recent sessions found; adopt one later: fleetdeck adopt SESSION"))
 	} else {
 		fmt.Println(ui.Dim("    managed sessions get a name, reopen after a crash, and can be steered by your chats"))
-		fmt.Println(ui.Dim("    type a name to manage one, Enter to keep the suggestion, or - to skip"))
+		fmt.Println(ui.Dim("    type a name to manage one, y to use the suggested name, or Enter to skip"))
 		for _, e := range candidates {
 			fmt.Printf("    %s %s %s\n", ui.Fg(ui.Hex(e.Color), ui.BarGlyph), ui.Truncate(e.Title, 50), ui.Dim("· "+e.Project+" · "+ago(e.LastActivity, st.now)))
-			name := ask(in, "  name", st.reg.SuggestName(e.Title, e.Project))
-			if name == "" || name == "-" {
+			suggested := st.reg.SuggestName(e.Title, e.Project)
+			name := ask(in, "  name "+ui.Dim("(y = "+suggested+")"), "")
+			switch strings.ToLower(name) {
+			case "", "-", "n", "no":
 				continue
+			case "y", "yes":
+				name = suggested
 			}
 			if err := fleet.CheckName(name); err != nil {
 				fmt.Println(ui.Fg(ui.Yellow, "      "+err.Error()+"; skipped"))
