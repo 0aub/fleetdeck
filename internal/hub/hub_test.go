@@ -30,15 +30,13 @@ func TestEnsurePublishRead(t *testing.T) {
 	}
 
 	files := map[string][]byte{"machine.json": []byte(`{"machine":"a"}`)}
-	hash, err := h.Publish("status/a", files, "status a", "", false)
-	if err != nil {
+	if err := h.Publish("status/a", files, "status a"); err != nil {
 		t.Fatal(err)
 	}
-	same, err := h.Publish("status/a", files, "status a", hash, false)
-	if err != nil || same != hash {
-		t.Fatalf("unchanged publish should be skipped: %v %v", same, err)
+	if err := h.Publish("status/a", files, "status a again"); err != nil {
+		t.Fatal("republishing the same branch must work:", err)
 	}
-	if _, err := h.Publish("status/b", map[string][]byte{"machine.json": []byte(`{"machine":"b"}`)}, "status b", "", false); err != nil {
+	if err := h.Publish("status/b", map[string][]byte{"machine.json": []byte(`{"machine":"b"}`)}, "status b"); err != nil {
 		t.Fatal(err)
 	}
 

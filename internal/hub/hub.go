@@ -110,21 +110,16 @@ func (h *Hub) Commit(message string, change func(dir string) error) error {
 }
 
 // Publish replaces branch with exactly these files, as a single commit with
-// no history. It skips the push when the content hash matches lastHash and
-// force is false, and returns the new hash.
-func (h *Hub) Publish(branch string, files map[string][]byte, message, lastHash string, force bool) (string, error) {
-	sum := HashFiles(files)
-	if sum == lastHash && !force {
-		return sum, nil
-	}
+// no history. Callers decide whether anything changed (see HashFiles).
+func (h *Hub) Publish(branch string, files map[string][]byte, message string) error {
 	tmp, err := os.MkdirTemp("", "fleetdeck-publish-")
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer os.RemoveAll(tmp)
 	for name, data := range files {
 		if err := writeFile(filepath.Join(tmp, name), data); err != nil {
-			return "", err
+			return err
 		}
 	}
 	steps := [][]string{
@@ -136,10 +131,10 @@ func (h *Hub) Publish(branch string, files map[string][]byte, message, lastHash 
 	}
 	for _, s := range steps {
 		if _, err := run(tmp, s...); err != nil {
-			return "", err
+			return err
 		}
 	}
-	return sum, nil
+	return nil
 }
 
 // Branches lists the hub's branches that start with prefix.
