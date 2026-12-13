@@ -10,8 +10,7 @@ import (
 	"github.com/0aub/fleetdeck/internal/ui"
 )
 
-// cmdConfig shows this machine's settings, or changes one:
-// machine NAME, sharing full|status, recent-days N.
+// cmdConfig shows this machine's settings, or changes one.
 func cmdConfig(args []string) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -23,11 +22,19 @@ func cmdConfig(args []string) error {
 		fmt.Printf("  %s%s\n", label("hub"), orDefault(cfg.Hub, "-"))
 		fmt.Printf("  %s%s\n", label("sharing"), cfg.Sharing)
 		fmt.Printf("  %s%d\n", label("recent-days"), cfg.RecentDays)
+		fmt.Printf("  %s%s\n", label("launch"), cfg.Launch)
+		fmt.Printf("  %s%s\n", label("claude-args"), orDefault(strings.Join(cfg.ClaudeArgs, " "), "-"))
+		fmt.Printf("  %s%s\n", label("claude"), orDefault(cfg.ClaudeBin, "from PATH"))
+		update := "on"
+		if cfg.SkipClaudeUpdate {
+			update = "off"
+		}
+		fmt.Printf("  %s%s\n", label("claude-update"), update)
 		fmt.Printf("  %s%s\n", label("file"), ui.Dim(config.Path()))
 		return nil
 	}
 	if len(args) != 2 {
-		return usagef("usage: fleetdeck config [machine NAME | sharing full|status | recent-days N]")
+		return usagef(`usage: fleetdeck config [machine NAME | sharing full|status | recent-days N | launch tabs|background | claude-args "FLAGS" | claude PATH | claude-update on|off]`)
 	}
 	key, val := args[0], strings.TrimSpace(args[1])
 	switch key {
@@ -48,8 +55,27 @@ func cmdConfig(args []string) error {
 			return usagef("recent-days is a number from 1 to 90")
 		}
 		cfg.RecentDays = n
+	case "launch":
+		if val != config.LaunchTabs && val != config.LaunchBackground {
+			return usagef("launch is %q (a terminal tab per session) or %q (Claude Code background sessions)", config.LaunchTabs, config.LaunchBackground)
+		}
+		cfg.Launch = val
+	case "claude-args":
+		cfg.ClaudeArgs = strings.Fields(val)
+		for _, a := range cfg.ClaudeArgs {
+			if a == "--resume" || a == "--session-id" || a == "--name" || a == "--remote-control" || a == "-p" || a == "--print" {
+				return usagef("fleetdeck sets %s itself; leave it out", a)
+			}
+		}
+	case "claude":
+		cfg.ClaudeBin = val
+	case "claude-update":
+		if val != "on" && val != "off" {
+			return usagef("claude-update is on or off")
+		}
+		cfg.SkipClaudeUpdate = val == "off"
 	default:
-		return usagef("unknown setting %q (machine, sharing, recent-days)", key)
+		return usagef("unknown setting %q (machine, sharing, recent-days, launch, claude-args, claude, claude-update)", key)
 	}
 	if err := cfg.Save(); err != nil {
 		return err
