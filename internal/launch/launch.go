@@ -1,0 +1,198 @@
+// Package launch starts and stops managed Claude Code sessions.
+//
+// Sessions open either in a terminal tab (the default, with Remote Control
+// on and the session's name) or as Claude Code background sessions. Inside a
+// tab, fleetdeck runs `fleetdeck run-session NAME`, which starts claude with
+// the right flags and keeps the tab open if claude crashes.
+package launch
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+
+	"github.com/0aub/fleetdeck/internal/claude"
+	"github.com/0aub/fleetdeck/internal/config"
+)
+
+// Session is what the launcher needs to know about a managed session.
+type Session struct {
+	Name  string
+	ID    string
+	Cwd   string
+	Color string // tab color, "#RRGGBB"
+}
+
+// ErrRunning means the session already has a live process.
+var ErrRunning = errors.New("already running")
+
+// Running reports whether the session has a live process.
+func Running(id string) bool {
+	_, ok := claude.FindRunning(config.ClaudeDir()).ByID[id]
+	return ok
+}
+
+// Start opens the session. prompt, when not empty, is sent as its first
+// message (for example the restore message after a crash).
+func Start(cfg config.Config, s Session, prompt string) error {
+	if Running(s.ID) {
+		return ErrRunning
+	}
+	clearClosing(s.ID)
+	if cfg.Launch == config.LaunchBackground {
+		return startBackground(cfg, s, prompt)
+	}
+	if prompt != "" {
+		if err := writePrompt(s.ID, prompt); err != nil {
+			return err
+		}
+	}
+	return openTab(cfg, s)
+}
+
+// Stop ends the session's process. It leaves a marker first, so its tab
+// closes quietly and the daemon knows the stop was on purpose.
+func Stop(cfg config.Config, s Session) error {
+	markClosing(s.ID)
+	if cfg.Launch == config.LaunchBackground {
+		if out, err := exec.Command(ClaudeBin(cfg), "stop", s.ID).CombinedOutput(); err == nil {
+			return nil
+		} else if !Running(s.ID) {
+			return nil
+		} else {
+			return fmt.Errorf("claude stop: %s", string(out))
+		}
+	}
+	pid, ok := claude.FindRunning(config.ClaudeDir()).ByID[s.ID]
+	if !ok {
+		return nil // not running
+	}
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return err
+	}
+	return terminate(p)
+}
+
+// Restart stops the session, waits for it to end, and starts it again with
+// prompt.
+func Restart(cfg config.Config, s Session, prompt string) error {
+	if err := Stop(cfg, s); err != nil {
+		return err
+	}
+	for i := 0; i < 30 && Running(s.ID); i++ {
+		time.Sleep(time.Second)
+	}
+	if Running(s.ID) {
+		return errors.New("the old process did not exit within 30 seconds")
+	}
+	return Start(cfg, s, prompt)
+}
+
+// ClaudeBin is the claude program to run.
+func ClaudeBin(cfg config.Config) string {
+	if cfg.ClaudeBin != "" {
+		return cfg.ClaudeBin
+	}
+	if p, err := exec.LookPath("claude"); err == nil {
+		return p
+	}
+	return "claude"
+}
+
+// SessionArgs are the claude flags for a managed session: resume its
+// conversation (or start it under its id if it has none yet), give it its
+// name, turn Remote Control on, then the user's extra flags.
+func SessionArgs(cfg config.Config, s Session, prompt string) []string {
+	var args []string
+	if transcriptExists(s.ID) {
+		args = append(args, "--resume", s.ID)
+	} else {
+		args = append(args, "--session-id", s.ID)
+	}
+	args = append(args, "--name", s.Name, "--remote-control", s.Name)
+	args = append(args, cfg.ClaudeArgs...)
+	if prompt != "" {
+		args = append(args, prompt)
+	}
+	return args
+}
+
+func startBackground(cfg config.Config, s Session, prompt string) error {
+	if !transcriptExists(s.ID) {
+		return errors.New("background mode can only resume an existing conversation; open it once in a tab first")
+	}
+	if prompt == "" {
+		prompt = cfg.RestoreMessage
+	}
+	args := append([]string{"--resume", s.ID, "--bg", "--name", s.Name}, cfg.ClaudeArgs...)
+	args = append(args, prompt)
+	cmd := exec.Command(ClaudeBin(cfg), args...)
+	cmd.Dir = existingDir(s.Cwd)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("claude --bg: %s", string(out))
+	}
+	return nil
+}
+
+func transcriptExists(id string) bool {
+	m, _ := filepath.Glob(filepath.Join(config.ClaudeDir(), "projects", "*", id+".jsonl"))
+	return len(m) > 0
+}
+
+func existingDir(d string) string {
+	if st, err := os.Stat(d); err == nil && st.IsDir() {
+		return d
+	}
+	home, _ := os.UserHomeDir()
+	return home
+}
+
+// --- prompts and closing markers, kept in fleetdeck's folder ---
+
+func promptPath(id string) string  { return filepath.Join(config.Dir(), "prompts", id+".txt") }
+func closingPath(id string) string { return filepath.Join(config.Dir(), "closing", id) }
+
+func writePrompt(id, text string) error {
+	if err := os.MkdirAll(filepath.Dir(promptPath(id)), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(promptPath(id), []byte(text), 0o600)
+}
+
+// TakePrompt returns and removes the first message waiting for a session.
+func TakePrompt(id string) string {
+	b, err := os.ReadFile(promptPath(id))
+	if err != nil {
+		return ""
+	}
+	os.Remove(promptPath(id))
+	return string(b)
+}
+
+func markClosing(id string) {
+	os.MkdirAll(filepath.Dir(closingPath(id)), 0o700)
+	os.WriteFile(closingPath(id), []byte(time.Now().UTC().Format(time.RFC3339)), 0o600)
+}
+
+func clearClosing(id string) { os.Remove(closingPath(id)) }
+
+// TakeClosing reports whether the session was stopped on purpose, and
+// clears the marker.
+func TakeClosing(id string) bool {
+	if _, err := os.Stat(closingPath(id)); err != nil {
+		return false
+	}
+	os.Remove(closingPath(id))
+	return true
+}
+
+// WasStoppedOnPurpose reports whether a stop marker exists, without
+// clearing it.
+func WasStoppedOnPurpose(id string) bool {
+	_, err := os.Stat(closingPath(id))
+	return err == nil
+}
