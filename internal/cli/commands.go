@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"text/tabwriter"
@@ -47,18 +48,32 @@ func cmdStatus(args []string) error {
 	if err != nil {
 		return err
 	}
+	if opts["json"] != "" {
+		st, err := loadState()
+		if err != nil {
+			return err
+		}
+		entries := st.entries
+		if st.cfg.Hub != "" && opts["local"] == "" {
+			entries = syncer.Merge(st.entries, st.cfg.Machine, syncer.LoadCache())
+		}
+		return printJSON(entries)
+	}
+	return statusView(os.Stdout, opts["local"] != "", ui.Width())
+}
+
+// statusView draws the board: this machine's sessions, plus every other
+// machine's from the last sync unless local is set.
+func statusView(w io.Writer, local bool, width int) error {
 	st, err := loadState()
 	if err != nil {
 		return err
 	}
 	entries, fleetWide := st.entries, false
 	var cache syncer.Cache
-	if st.cfg.Hub != "" && opts["local"] == "" {
+	if st.cfg.Hub != "" && !local {
 		cache = syncer.LoadCache()
 		entries, fleetWide = syncer.Merge(st.entries, st.cfg.Machine, cache), true
-	}
-	if opts["json"] != "" {
-		return printJSON(entries)
 	}
 	title := fmt.Sprintf("fleetdeck · %s · %d %s", st.cfg.Machine, len(entries), plural(len(entries), "session", "sessions"))
 	if fleetWide {
@@ -68,13 +83,13 @@ func cmdStatus(args []string) error {
 		}
 		title = fmt.Sprintf("fleetdeck · %d %s · %d %s", machines, plural(machines, "machine", "machines"), len(entries), plural(len(entries), "session", "sessions"))
 	}
-	renderBoard(os.Stdout, entries, boardOptions{Title: title, Width: ui.Width(), Now: st.now, ShowMachine: fleetWide})
+	renderBoard(w, entries, boardOptions{Title: title, Width: width, Now: st.now, ShowMachine: fleetWide})
 	if fleetWide {
 		switch {
 		case cache.Fetched.IsZero():
-			fmt.Println(ui.Fg(ui.Faint, "  other machines appear after the first sync · fleetdeck sync"))
+			fmt.Fprintln(w, ui.Fg(ui.Faint, "  other machines appear after the first sync · fleetdeck sync"))
 		case st.now.Sub(cache.Fetched) > 10*time.Minute:
-			fmt.Println(ui.Fg(ui.Faint, "  other machines as of "+ago(cache.Fetched, st.now)+" · fleetdeck sync"))
+			fmt.Fprintln(w, ui.Fg(ui.Faint, "  other machines as of "+ago(cache.Fetched, st.now)+" · fleetdeck sync"))
 		}
 	}
 	return nil
