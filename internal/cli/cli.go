@@ -185,7 +185,7 @@ func printHelp(w io.Writer) {
 		}
 	}
 	for _, c := range list {
-		fmt.Fprintf(w, "  %-10s %s\n", c.name, c.short)
+		fmt.Fprintf(w, "  %-11s %s\n", c.name, c.short)
 	}
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Run `fleetdeck help COMMAND` for details. Set NO_COLOR=1 to turn colors off.")
