@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -283,21 +284,27 @@ func sendTo(ref, action, text string) error {
 	if !ok {
 		return fmt.Errorf("no session %q on any machine (see `fleetdeck status`)", ref)
 	}
-	_, h, err := openHub()
-	if err != nil {
-		return err
-	}
-	path := hub.NewRequestPath(e.Name, action, time.Now())
-	err = h.Commit("Request for "+e.Name, func(dir string) error {
-		full := dir + "/" + path
-		if err := os.MkdirAll(full[:strings.LastIndex(full, "/")], 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(full, []byte(hub.RequestContent("fleetdeck@"+st.cfg.Machine, action, text)), 0o644)
-	})
-	if err != nil {
+	if err := queueRequest(e.Name, "fleetdeck@"+st.cfg.Machine, action, text); err != nil {
 		return err
 	}
 	fmt.Printf("  %s sent to %s on %s through the hub; it arrives within a minute\n", ui.Fg(ui.Green, "✓"), e.Name, e.Machine)
 	return nil
+}
+
+// queueRequest adds a request for a session on another machine to the hub.
+// That machine checks the controller's scope and carries it out on its
+// next sync.
+func queueRequest(session, from, action, text string) error {
+	_, h, err := openHub()
+	if err != nil {
+		return err
+	}
+	path := hub.NewRequestPath(session, action, time.Now())
+	return h.Commit("Request for "+session+" from "+from, func(dir string) error {
+		full := filepath.Join(dir, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(full, []byte(hub.RequestContent(from, action, text)), 0o644)
+	})
 }
