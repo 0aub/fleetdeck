@@ -10,6 +10,7 @@ import (
 
 	"github.com/0aub/fleetdeck/internal/config"
 	"github.com/0aub/fleetdeck/internal/fleet"
+	"github.com/0aub/fleetdeck/internal/syncer"
 	"github.com/0aub/fleetdeck/internal/ui"
 )
 
@@ -42,7 +43,7 @@ func loadState() (*state, error) {
 }
 
 func cmdStatus(args []string) error {
-	_, opts, err := flags(args, "json")
+	_, opts, err := flags(args, "json", "local")
 	if err != nil {
 		return err
 	}
@@ -50,11 +51,32 @@ func cmdStatus(args []string) error {
 	if err != nil {
 		return err
 	}
-	if opts["json"] != "" {
-		return printJSON(st.entries)
+	entries, fleetWide := st.entries, false
+	var cache syncer.Cache
+	if st.cfg.Hub != "" && opts["local"] == "" {
+		cache = syncer.LoadCache()
+		entries, fleetWide = syncer.Merge(st.entries, st.cfg.Machine, cache), true
 	}
-	title := fmt.Sprintf("fleetdeck · %s · %d %s", st.cfg.Machine, len(st.entries), plural(len(st.entries), "session", "sessions"))
-	renderBoard(os.Stdout, st.entries, boardOptions{Title: title, Width: ui.Width(), Now: st.now})
+	if opts["json"] != "" {
+		return printJSON(entries)
+	}
+	title := fmt.Sprintf("fleetdeck · %s · %d %s", st.cfg.Machine, len(entries), plural(len(entries), "session", "sessions"))
+	if fleetWide {
+		machines := len(cache.Remotes)
+		if machines == 0 {
+			machines = 1
+		}
+		title = fmt.Sprintf("fleetdeck · %d %s · %d %s", machines, plural(machines, "machine", "machines"), len(entries), plural(len(entries), "session", "sessions"))
+	}
+	renderBoard(os.Stdout, entries, boardOptions{Title: title, Width: ui.Width(), Now: st.now, ShowMachine: fleetWide})
+	if fleetWide {
+		switch {
+		case cache.Fetched.IsZero():
+			fmt.Println(ui.Fg(ui.Faint, "  other machines appear after the first sync · fleetdeck sync"))
+		case st.now.Sub(cache.Fetched) > 10*time.Minute:
+			fmt.Println(ui.Fg(ui.Faint, "  other machines as of "+ago(cache.Fetched, st.now)+" · fleetdeck sync"))
+		}
+	}
 	return nil
 }
 
@@ -106,6 +128,16 @@ func cmdAdopt(args []string) error {
 	name := opts["name"]
 	if name == "" {
 		name = e.Name
+	}
+	for _, r := range syncer.LoadCache().Remotes {
+		if r.Machine.Name == st.cfg.Machine {
+			continue
+		}
+		for _, other := range r.Sessions {
+			if other.Managed && other.Name == name {
+				return fmt.Errorf("%q is already used on %s; names must be unique across machines (use --name)", name, r.Machine.Name)
+			}
+		}
 	}
 	m := fleet.Managed{Name: name, ID: e.ID, Cwd: e.Cwd, Project: opts["project"]}
 	if err := st.reg.Add(m); err != nil {
