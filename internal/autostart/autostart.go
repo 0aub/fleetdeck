@@ -160,7 +160,11 @@ func On(p Plan) error {
 	if err := os.WriteFile(p.Path, []byte(p.Content), 0o644); err != nil {
 		return err
 	}
-	return runAll(p.Enable)
+	if err := runAll(p.Enable); err != nil {
+		os.Remove(p.Path) // keep `autostart status` honest
+		return err
+	}
+	return nil
 }
 
 // Off runs the disable commands and removes the file. It reports whether
