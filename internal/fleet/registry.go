@@ -22,6 +22,9 @@ type Managed struct {
 	Cwd     string    `json:"cwd"`
 	Project string    `json:"project,omitempty"` // set only when you override the project
 	Added   time.Time `json:"added"`
+	// Paused means you stopped it on purpose: `up` and crash recovery leave
+	// it alone until you start it again.
+	Paused bool `json:"paused,omitempty"`
 }
 
 // Registry is the list of managed sessions on this machine, stored as
