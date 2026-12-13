@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/0aub/fleetdeck/internal/fleet"
 	"github.com/0aub/fleetdeck/internal/ui"
@@ -29,7 +30,10 @@ func cmdHome() error {
 	}
 	hub := ui.Dim("not set up yet")
 	if st.cfg.Hub != "" {
-		hub = "github.com/" + st.cfg.Hub
+		hub = st.cfg.Hub
+		if !strings.Contains(hub, "//") && !strings.HasPrefix(hub, "/") {
+			hub = "github.com/" + hub
+		}
 	}
 	label := func(s string) string { return ui.Dim(ui.Pad(s, 10)) }
 	fmt.Printf("  %s%s\n", label("machine"), st.cfg.Machine)
@@ -41,9 +45,12 @@ func cmdHome() error {
 	fmt.Printf("  %s%s\n\n", label("sessions"), line)
 
 	cmd := func(c, what string) { fmt.Printf("  %s %s\n", ui.Pad(ui.Fg(ui.AccentA, c), 24), ui.Dim(what)) }
-	cmd("fleetdeck status", "the board")
-	cmd("fleetdeck adopt NAME", "manage a seen session")
-	cmd("fleetdeck color P C", "change a project's color")
+	if st.cfg.Hub == "" && managed == 0 {
+		cmd("fleetdeck init", "set up this machine step by step")
+	}
+	cmd("fleetdeck watch", "keep the board open")
+	cmd("fleetdeck dashboard", "the board in your browser")
+	cmd("fleetdeck up", "open your managed sessions")
 	cmd("fleetdeck help", "everything else")
 	fmt.Println()
 	return nil
