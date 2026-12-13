@@ -158,3 +158,19 @@ func shellJoin(args []string) string {
 	}
 	return strings.Join(q, " ")
 }
+
+// FindWindowsExe finds a Windows program from WSL; "" when there is none.
+func FindWindowsExe(name string) string { return findWindowsExe(name) }
+
+// ShellJoin quotes a command for a POSIX shell.
+func ShellJoin(args []string) string { return shellJoin(args) }
+
+// RunWindows runs a Windows program from WSL and returns its output.
+func RunWindows(exe string, args ...string) (string, error) {
+	cmd := exec.Command(exe, args...)
+	if st, err := os.Stat("/mnt/c"); err == nil && st.IsDir() {
+		cmd.Dir = "/mnt/c"
+	}
+	out, err := cmd.Output()
+	return strings.TrimSpace(strings.ReplaceAll(string(out), "\r", "")), err
+}
