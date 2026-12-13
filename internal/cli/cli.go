@@ -26,6 +26,7 @@ var commands []command
 
 func init() {
 	commands = []command{
+		{name: "init", short: "set up this machine step by step (start here)", run: cmdInit},
 		{name: "status", aliases: []string{"st"}, usage: "[--local] [--json]",
 			short: "the board: every session, its project and state",
 			long:  "Shows every Claude Code session active in the last few days, grouped by project.\nSessions waiting for you are listed first. With a hub, other machines are\nincluded from the last sync; --local shows only this machine. --json prints JSON.",
