@@ -1,0 +1,200 @@
+package cli
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"time"
+
+	"github.com/0aub/fleetdeck/internal/config"
+	"github.com/0aub/fleetdeck/internal/fleet"
+	"github.com/0aub/fleetdeck/internal/launch"
+	"github.com/0aub/fleetdeck/internal/ui"
+)
+
+// managedEntry finds a managed session on this machine by name.
+func (st *state) managedEntry(name string) (*fleet.Managed, fleet.Entry, error) {
+	m, ok := st.reg.ByName(name)
+	if !ok {
+		return nil, fleet.Entry{}, fmt.Errorf("no managed session named %q on this machine (adopt it first)", name)
+	}
+	e, _ := fleet.Find(st.entries, m.ID)
+	return m, e, nil
+}
+
+func launchSession(m *fleet.Managed, e fleet.Entry) launch.Session {
+	return launch.Session{Name: m.Name, ID: m.ID, Cwd: m.Cwd, Color: e.Color}
+}
+
+func cmdStart(args []string) error {
+	if len(args) != 1 {
+		return usagef("usage: fleetdeck start NAME")
+	}
+	st, err := loadState()
+	if err != nil {
+		return err
+	}
+	m, e, err := st.managedEntry(args[0])
+	if err != nil {
+		return err
+	}
+	if err := launch.Start(st.cfg, launchSession(m, e), ""); errors.Is(err, launch.ErrRunning) {
+		fmt.Printf("  %s %s is already running\n", ui.Dim("·"), m.Name)
+	} else if err != nil {
+		return err
+	} else {
+		fmt.Printf("  %s started %s\n", ui.Fg(ui.Green, "✓"), ui.Bold(m.Name))
+	}
+	if m.Paused {
+		m.Paused = false
+		return st.reg.Save()
+	}
+	return nil
+}
+
+func cmdStop(args []string) error {
+	if len(args) != 1 {
+		return usagef("usage: fleetdeck stop NAME")
+	}
+	st, err := loadState()
+	if err != nil {
+		return err
+	}
+	m, e, err := st.managedEntry(args[0])
+	if err != nil {
+		return err
+	}
+	if err := launch.Stop(st.cfg, launchSession(m, e)); err != nil {
+		return err
+	}
+	m.Paused = true
+	if err := st.reg.Save(); err != nil {
+		return err
+	}
+	fmt.Printf("  %s stopped %s %s\n", ui.Fg(ui.Green, "✓"), ui.Bold(m.Name), ui.Dim("(paused: `up` leaves it alone until you start it)"))
+	return nil
+}
+
+func cmdRestart(args []string) error {
+	if len(args) != 1 {
+		return usagef("usage: fleetdeck restart NAME")
+	}
+	st, err := loadState()
+	if err != nil {
+		return err
+	}
+	m, e, err := st.managedEntry(args[0])
+	if err != nil {
+		return err
+	}
+	sp := ui.StartSpinner("restarting " + m.Name + " …")
+	if err := launch.Restart(st.cfg, launchSession(m, e), st.cfg.RestoreMessage); err != nil {
+		sp.Done(false, "couldn't restart "+m.Name)
+		return err
+	}
+	sp.Done(true, "restarted "+m.Name)
+	if m.Paused {
+		m.Paused = false
+		return st.reg.Save()
+	}
+	return nil
+}
+
+// cmdUp opens every managed session that isn't running, except paused
+// ones. It is the command to run after a crash or a reboot.
+func cmdUp(args []string) error {
+	_, opts, err := flags(args, "quiet")
+	if err != nil {
+		return err
+	}
+	quiet := opts["quiet"] != ""
+	st, err := loadState()
+	if err != nil {
+		return err
+	}
+	if len(st.reg.Sessions) == 0 {
+		if !quiet {
+			fmt.Println("  No managed sessions yet. Adopt one: fleetdeck adopt NAME")
+		}
+		return nil
+	}
+	opened := 0
+	for i := range st.reg.Sessions {
+		m := &st.reg.Sessions[i]
+		e, _ := fleet.Find(st.entries, m.ID)
+		switch {
+		case m.Paused:
+			if !quiet {
+				fmt.Printf("  %s %s %s\n", ui.Dim("·"), ui.Pad(m.Name, 26), ui.Dim("paused"))
+			}
+		case launch.Running(m.ID):
+			if !quiet {
+				fmt.Printf("  %s %s %s\n", ui.Fg(ui.Green, "✓"), ui.Pad(m.Name, 26), ui.Dim("running"))
+			}
+		default:
+			if opened > 0 {
+				time.Sleep(1500 * time.Millisecond) // let the terminal window settle between tabs
+			}
+			if err := launch.Start(st.cfg, launchSession(m, e), st.cfg.RestoreMessage); err != nil && !errors.Is(err, launch.ErrRunning) {
+				fmt.Printf("  %s %s %s\n", ui.Fg(ui.Red, "✗"), ui.Pad(m.Name, 26), err)
+				continue
+			}
+			opened++
+			fmt.Printf("  %s %s %s\n", ui.Fg(ui.AccentA, "↑"), ui.Pad(m.Name, 26), "opened")
+		}
+	}
+	return nil
+}
+
+// cmdRunSession runs inside a session's tab: it starts claude with the
+// session's flags and keeps the tab open with a message if claude exits by
+// itself.
+func cmdRunSession(args []string) error {
+	if len(args) != 1 {
+		return usagef("usage: fleetdeck run-session NAME")
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	reg, err := fleet.LoadRegistry()
+	if err != nil {
+		return err
+	}
+	m, ok := reg.ByName(args[0])
+	if !ok {
+		return holdOpen(fmt.Errorf("no managed session named %q", args[0]))
+	}
+	fmt.Printf("\x1b]0;%s\x07", m.Name)
+	if launch.Running(m.ID) {
+		return holdOpen(fmt.Errorf("%s is already open somewhere else (another tab or an editor); close that one first", m.Name))
+	}
+	s := launch.Session{Name: m.Name, ID: m.ID, Cwd: m.Cwd}
+	cmd := exec.Command(launch.ClaudeBin(cfg), launch.SessionArgs(cfg, s, launch.TakePrompt(m.ID))...)
+	if st, err := os.Stat(m.Cwd); err == nil && st.IsDir() {
+		cmd.Dir = m.Cwd
+	}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	fmt.Println(ui.Dim("fleetdeck · " + m.Name + " · " + cmd.Dir))
+	runErr := cmd.Run()
+	if launch.TakeClosing(m.ID) {
+		return nil // stopped on purpose: close quietly
+	}
+	if runErr != nil {
+		fmt.Println(ui.Fg(ui.Red, "claude exited: "+runErr.Error()))
+	}
+	return holdOpen(nil)
+}
+
+// holdOpen shows err and waits for Enter, so a tab doesn't vanish before
+// you can read what happened.
+func holdOpen(err error) error {
+	if err != nil {
+		fmt.Println(ui.Fg(ui.Red, "fleetdeck: "+err.Error()))
+	}
+	fmt.Print(ui.Dim("Press Enter to close this tab."))
+	bufio.NewReader(os.Stdin).ReadString('\n')
+	return nil
+}
