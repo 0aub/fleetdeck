@@ -30,7 +30,33 @@ type Config struct {
 	ProjectColors map[string]string `json:"project_colors,omitempty"`
 	// RecentDays limits discovery to sessions active in the last N days.
 	RecentDays int `json:"recent_days"`
+
+	// Launch is how managed sessions are opened: LaunchTabs (a terminal tab
+	// per session, with Remote Control) or LaunchBackground (Claude Code's
+	// background sessions).
+	Launch string `json:"launch"`
+	// ClaudeBin is the claude program; empty means the one on PATH.
+	ClaudeBin string `json:"claude_bin,omitempty"`
+	// ClaudeArgs are extra flags for every managed session, e.g.
+	// ["--permission-mode", "auto"].
+	ClaudeArgs []string `json:"claude_args,omitempty"`
+	// RestoreMessage is sent to a session fleetdeck brings back after a
+	// crash or restart, so it picks up its work.
+	RestoreMessage string `json:"restore_message"`
+	// RelayModel is the model for the small runs that deliver messages.
+	RelayModel string `json:"relay_model,omitempty"`
+	// TerminalWindow names the Windows Terminal window that holds the tabs.
+	TerminalWindow string `json:"terminal_window,omitempty"`
 }
+
+// Launch modes.
+const (
+	LaunchTabs       = "tabs"
+	LaunchBackground = "background"
+)
+
+// DefaultRestoreMessage is the message a restored session gets.
+const DefaultRestoreMessage = "fleetdeck restarted this session. Read your newest messages and carry on with your current task."
 
 // Dir is the folder for fleetdeck's own files on this machine:
 // FLEETDECK_HOME if set, otherwise the OS config folder plus "fleetdeck"
@@ -69,7 +95,8 @@ func Default() Config {
 	if host == "" {
 		host = "this-machine"
 	}
-	return Config{Machine: host, Sharing: ShareFull, RecentDays: 3, ProjectColors: map[string]string{}}
+	return Config{Machine: host, Sharing: ShareFull, RecentDays: 3, ProjectColors: map[string]string{},
+		Launch: LaunchTabs, RestoreMessage: DefaultRestoreMessage, TerminalWindow: "fleetdeck"}
 }
 
 // Load reads the config file. A missing file gives the defaults.
@@ -93,6 +120,15 @@ func Load() (Config, error) {
 	}
 	if c.RecentDays <= 0 {
 		c.RecentDays = 3
+	}
+	if c.Launch != LaunchBackground {
+		c.Launch = LaunchTabs
+	}
+	if c.RestoreMessage == "" {
+		c.RestoreMessage = DefaultRestoreMessage
+	}
+	if c.TerminalWindow == "" {
+		c.TerminalWindow = "fleetdeck"
 	}
 	return c, nil
 }
