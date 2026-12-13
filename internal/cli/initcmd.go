@@ -51,6 +51,12 @@ func cmdInit(args []string) error {
 		}
 		fmt.Println(ui.Fg(ui.Yellow, "    type full or status"))
 	}
+	if cfg.ClaudeBin == "" {
+		// remember where claude is, for the daemon and autostart, which run without your shell's PATH
+		if p, err := exec.LookPath("claude"); err == nil {
+			cfg.ClaudeBin = p
+		}
+	}
 	if err := cfg.Save(); err != nil {
 		return err
 	}

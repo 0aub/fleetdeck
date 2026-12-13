@@ -100,6 +100,21 @@ func ClaudeBin(cfg config.Config) string {
 	if p, err := exec.LookPath("claude"); err == nil {
 		return p
 	}
+	// started without your login shell (autostart, the daemon, an MCP
+	// client), PATH may miss where claude is installed
+	home, _ := os.UserHomeDir()
+	for _, p := range []string{
+		filepath.Join(home, ".local", "bin", "claude"),
+		filepath.Join(home, ".claude", "local", "claude"),
+		filepath.Join(home, ".npm-global", "bin", "claude"),
+		"/opt/homebrew/bin/claude",
+		"/usr/local/bin/claude",
+		filepath.Join(home, ".local", "bin", "claude.exe"),
+	} {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
 	return "claude"
 }
 
