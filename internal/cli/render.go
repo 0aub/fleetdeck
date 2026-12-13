@@ -162,3 +162,11 @@ func age(t, now time.Time) string {
 		return fmt.Sprintf("%dd", int(d.Hours()/24))
 	}
 }
+
+// ago writes "just now" or "5m ago".
+func ago(t, now time.Time) string {
+	if a := age(t, now); a != "now" {
+		return a + " ago"
+	}
+	return "just now"
+}

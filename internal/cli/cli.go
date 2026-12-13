@@ -26,9 +26,9 @@ var commands []command
 
 func init() {
 	commands = []command{
-		{name: "status", aliases: []string{"st"}, usage: "[--json]",
+		{name: "status", aliases: []string{"st"}, usage: "[--local] [--json]",
 			short: "the board: every session, its project and state",
-			long:  "Shows every Claude Code session active in the last few days, grouped by project.\nSessions waiting for you are listed first. --json prints the board as JSON.",
+			long:  "Shows every Claude Code session active in the last few days, grouped by project.\nSessions waiting for you are listed first. With a hub, other machines are\nincluded from the last sync; --local shows only this machine. --json prints JSON.",
 			run:   cmdStatus},
 		{name: "list", aliases: []string{"ls"}, usage: "[--json]",
 			short: "sessions as a plain table, with their ids",
@@ -47,6 +47,17 @@ func init() {
 		{name: "color", usage: "PROJECT COLOR",
 			short: "change a project's color (a name like blue, or #RRGGBB)",
 			run:   cmdColor},
+		{name: "hub", usage: "[connect OWNER/REPO [--create]]",
+			short: "show the hub, or connect this machine to one",
+			long:  "The hub is a private git repo shared by your machines and read by your Claude chats.\n--create makes a new private GitHub repo with the GitHub CLI (gh).",
+			run:   cmdHub},
+		{name: "sync", usage: "[--loop]",
+			short: "sync with the hub once (or every minute with --loop)",
+			run:   cmdSync},
+		{name: "config", usage: "[machine NAME | sharing full|status | recent-days N]",
+			short: "show or change this machine's settings",
+			long:  "sharing full: the hub gets each session's state and latest reply.\nsharing status: only names, projects, states and times leave this machine.",
+			run:   cmdConfig},
 		{name: "version", short: "print the version", run: cmdVersion},
 		{name: "help", usage: "[COMMAND]", short: "help for fleetdeck or one command", run: cmdHelp},
 	}
