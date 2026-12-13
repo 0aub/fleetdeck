@@ -20,6 +20,9 @@ func TestStatusOnlySharesNoText(t *testing.T) {
 	if got.Title != "" || got.LastReply != "" || got.Cwd != "" || got.Touches != nil {
 		t.Fatalf("status-only leaked text: %+v", got)
 	}
+	if !got.StatusOnly {
+		t.Fatal("status-only entries must be marked")
+	}
 	if got.Name != "api" || got.Project != "app" || got.State != fleet.Working {
 		t.Fatalf("status-only lost the basics: %+v", got)
 	}

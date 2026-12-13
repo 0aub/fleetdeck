@@ -44,6 +44,7 @@ func ForSharing(entries []fleet.Entry, sharing string) []fleet.Entry {
 		e.Cwd = "" // local paths stay local in every mode
 		if sharing == config.ShareStatus {
 			e.Title, e.LastReply, e.Touches = "", "", nil
+			e.StatusOnly = true
 		} else {
 			e.LastReply = clip(e.LastReply, 1500)
 		}

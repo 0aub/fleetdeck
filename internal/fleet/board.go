@@ -26,6 +26,7 @@ type Entry struct {
 	LastReply    string    `json:"last_reply,omitempty"`
 	LastActivity time.Time `json:"last_activity"`
 	Cwd          string    `json:"cwd,omitempty"`
+	StatusOnly   bool      `json:"status_only,omitempty"` // its machine shares states only, no text
 }
 
 // Group is one project's sessions.

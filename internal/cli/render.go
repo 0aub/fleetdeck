@@ -106,6 +106,9 @@ func row(e fleet.Entry, o boardOptions, width int) string {
 // waiting session, otherwise the last reply's first line, plus the other
 // repositories a multi-repo session worked in.
 func detailOf(e fleet.Entry) string {
+	if e.StatusOnly {
+		return "(status only)"
+	}
 	text := firstLine(e.LastReply)
 	if text == "" {
 		text = e.Title

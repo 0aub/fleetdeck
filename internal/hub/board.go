@@ -148,6 +148,9 @@ func stateCell(s fleet.State) string {
 }
 
 func latest(e fleet.Entry) string {
+	if e.StatusOnly {
+		return "_(status only)_"
+	}
 	t := firstLine(e.LastReply)
 	if t == "" {
 		t = e.Title
