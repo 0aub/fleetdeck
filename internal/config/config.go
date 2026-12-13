@@ -47,6 +47,9 @@ type Config struct {
 	RelayModel string `json:"relay_model,omitempty"`
 	// TerminalWindow names the Windows Terminal window that holds the tabs.
 	TerminalWindow string `json:"terminal_window,omitempty"`
+	// SkipClaudeUpdate stops `fleetdeck up` from running `claude update`
+	// (at most every 12 hours) before it opens sessions.
+	SkipClaudeUpdate bool `json:"skip_claude_update,omitempty"`
 }
 
 // Launch modes.

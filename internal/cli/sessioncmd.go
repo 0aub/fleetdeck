@@ -2,10 +2,13 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/0aub/fleetdeck/internal/config"
@@ -121,6 +124,9 @@ func cmdUp(args []string) error {
 		}
 		return nil
 	}
+	if needsOpening(st) {
+		updateClaude(st.cfg, quiet)
+	}
 	opened := 0
 	for i := range st.reg.Sessions {
 		m := &st.reg.Sessions[i]
@@ -215,4 +221,47 @@ func holdOpen(err error) error {
 	fmt.Print(ui.Dim("Press Enter to close this tab."))
 	bufio.NewReader(os.Stdin).ReadString('\n')
 	return nil
+}
+
+func needsOpening(st *state) bool {
+	for _, m := range st.reg.Sessions {
+		if !m.Paused && !launch.Running(m.ID) {
+			return true
+		}
+	}
+	return false
+}
+
+// updateClaude runs `claude update` before sessions open, at most every 12
+// hours, so a session never starts on an old Claude Code.
+func updateClaude(cfg config.Config, quiet bool) {
+	if cfg.SkipClaudeUpdate {
+		return
+	}
+	stamp := filepath.Join(config.Dir(), "claude-updated")
+	if st, err := os.Stat(stamp); err == nil && time.Since(st.ModTime()) < 12*time.Hour {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	var sp *ui.Spinner
+	if !quiet {
+		sp = ui.StartSpinner("checking for a Claude Code update …")
+	}
+	out, err := exec.CommandContext(ctx, launch.ClaudeBin(cfg), "update").CombinedOutput()
+	if err != nil {
+		if sp != nil {
+			sp.Done(false, "claude update failed (sessions open anyway)")
+		}
+		return
+	}
+	os.MkdirAll(config.Dir(), 0o755)
+	os.WriteFile(stamp, nil, 0o644)
+	if sp != nil {
+		msg := "Claude Code is up to date"
+		if s := string(out); strings.Contains(strings.ToLower(s), "updated") || strings.Contains(strings.ToLower(s), "successfully") {
+			msg = "Claude Code updated"
+		}
+		sp.Done(true, msg)
+	}
 }
