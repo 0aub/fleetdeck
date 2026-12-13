@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"sort"
@@ -11,8 +12,10 @@ import (
 	"github.com/0aub/fleetdeck/internal/config"
 	"github.com/0aub/fleetdeck/internal/fleet"
 	"github.com/0aub/fleetdeck/internal/hub"
+	"github.com/0aub/fleetdeck/internal/launch"
 	"github.com/0aub/fleetdeck/internal/mcp"
 	"github.com/0aub/fleetdeck/internal/syncer"
+	"github.com/0aub/fleetdeck/internal/ui"
 )
 
 // cmdMCP runs fleetdeck as an MCP server on stdin and stdout, so a Claude
@@ -22,9 +25,12 @@ import (
 // session. With --as NAME it acts as that controller and only reaches the
 // sessions in its scope.
 func cmdMCP(args []string) error {
-	_, opts, err := flags(args)
+	pos, opts, err := flags(args)
 	if err != nil {
 		return err
+	}
+	if len(pos) > 0 && pos[0] == "config" {
+		return mcpConfig(opts["as"])
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -275,4 +281,49 @@ func (t *mcpTools) requests(map[string]any) (string, error) {
 		b.WriteString("\n")
 	}
 	return b.String(), nil
+}
+
+// mcpConfig prints how to add the MCP server to the Claude desktop app and
+// to Claude Code on this machine.
+func mcpConfig(as string) error {
+	command, cargs := launch.Self(), []string{"mcp"}
+	if as != "" {
+		cargs = append(cargs, "--as", as)
+	}
+	desktopNote := ""
+	if launch.IsWSL() {
+		// the desktop app runs on Windows and reaches fleetdeck through wsl.exe
+		distro := os.Getenv("WSL_DISTRO_NAME")
+		if distro == "" {
+			distro = "Ubuntu"
+		}
+		cargs = append([]string{"-d", distro, "--", command}, cargs...)
+		command = "wsl.exe"
+		desktopNote = "The desktop app runs on Windows; this entry reaches fleetdeck inside WSL."
+	}
+	entry := map[string]any{"mcpServers": map[string]any{"fleetdeck": map[string]any{"command": command, "args": cargs}}}
+	b, _ := json.MarshalIndent(entry, "  ", "  ")
+	fmt.Println(ui.Bold("  Claude desktop app"))
+	fmt.Println(ui.Dim("  Settings > Developer > Edit Config, then merge this into claude_desktop_config.json and restart the app:"))
+	fmt.Println("  " + string(b))
+	if desktopNote != "" {
+		fmt.Println(ui.Dim("  " + desktopNote))
+	}
+	fmt.Println()
+	fmt.Println(ui.Bold("  Claude Code"))
+	cc := "claude mcp add --scope user fleetdeck -- " + launch.ShellJoin(append([]string{launch.Self()}, cargsFor(as)...))
+	fmt.Println("  " + cc)
+	fmt.Println()
+	if as == "" {
+		fmt.Println(ui.Dim("  Without --as, the chat acts as you and can reach every session. To limit it, add a controller"))
+		fmt.Println(ui.Dim("  (fleetdeck controller add NAME SCOPE) and run: fleetdeck mcp config --as NAME"))
+	}
+	return nil
+}
+
+func cargsFor(as string) []string {
+	if as == "" {
+		return []string{"mcp"}
+	}
+	return []string{"mcp", "--as", as}
 }
