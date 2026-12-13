@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/0aub/fleetdeck/internal/config"
+	"github.com/0aub/fleetdeck/internal/daemon"
 	"github.com/0aub/fleetdeck/internal/fleet"
 	"github.com/0aub/fleetdeck/internal/launch"
 	"github.com/0aub/fleetdeck/internal/ui"
@@ -145,6 +146,12 @@ func cmdUp(args []string) error {
 			fmt.Printf("  %s %s %s\n", ui.Fg(ui.AccentA, "↑"), ui.Pad(m.Name, 26), "opened")
 		}
 	}
+	pid, err := daemon.Start(launch.Self())
+	if err != nil {
+		fmt.Printf("  %s %s %s\n", ui.Fg(ui.Red, "✗"), ui.Pad("daemon", 26), err)
+	} else if !quiet {
+		fmt.Printf("  %s %s %s\n", ui.Fg(ui.Green, "✓"), ui.Pad("daemon", 26), ui.Dim(fmt.Sprintf("running (pid %d)", pid)))
+	}
 	return nil
 }
 
@@ -172,20 +179,31 @@ func cmdRunSession(args []string) error {
 		return holdOpen(fmt.Errorf("%s is already open somewhere else (another tab or an editor); close that one first", m.Name))
 	}
 	s := launch.Session{Name: m.Name, ID: m.ID, Cwd: m.Cwd}
-	cmd := exec.Command(launch.ClaudeBin(cfg), launch.SessionArgs(cfg, s, launch.TakePrompt(m.ID))...)
-	if st, err := os.Stat(m.Cwd); err == nil && st.IsDir() {
-		cmd.Dir = m.Cwd
-	}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	fmt.Println(ui.Dim("fleetdeck · " + m.Name + " · " + cmd.Dir))
-	runErr := cmd.Run()
-	if launch.TakeClosing(m.ID) {
-		return nil // stopped on purpose: close quietly
-	}
-	if runErr != nil {
+	prompt := launch.TakePrompt(m.ID)
+	var limiter daemon.Limiter
+	for {
+		cmd := exec.Command(launch.ClaudeBin(cfg), launch.SessionArgs(cfg, s, prompt)...)
+		if st, err := os.Stat(m.Cwd); err == nil && st.IsDir() {
+			cmd.Dir = m.Cwd
+		}
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		fmt.Println(ui.Dim("fleetdeck · " + m.Name + " · " + cmd.Dir))
+		runErr := cmd.Run()
+		if launch.TakeClosing(m.ID) {
+			return nil // stopped on purpose: close quietly
+		}
+		if runErr == nil {
+			// a normal exit (/exit): the user chose to leave
+			return holdOpen(nil)
+		}
 		fmt.Println(ui.Fg(ui.Red, "claude exited: "+runErr.Error()))
+		if !limiter.Allow(m.ID, time.Now()) {
+			return holdOpen(fmt.Errorf("it crashed %d times within an hour, so it stays down. Run `fleetdeck start %s` when it's fixed", daemon.MaxRestarts, m.Name))
+		}
+		fmt.Println(ui.Dim("restarting in 5 seconds (Ctrl+C to stop)"))
+		time.Sleep(5 * time.Second)
+		prompt = cfg.RestoreMessage
 	}
-	return holdOpen(nil)
 }
 
 // holdOpen shows err and waits for Enter, so a tab doesn't vanish before
