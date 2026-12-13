@@ -11,7 +11,11 @@ import (
 	"time"
 
 	"github.com/0aub/fleetdeck/internal/actions"
+	"github.com/0aub/fleetdeck/internal/config"
 	"github.com/0aub/fleetdeck/internal/daemon"
+	"github.com/0aub/fleetdeck/internal/fleet"
+	"github.com/0aub/fleetdeck/internal/launch"
+	"github.com/0aub/fleetdeck/internal/syncer"
 	"github.com/0aub/fleetdeck/internal/ui"
 )
 
@@ -43,26 +47,74 @@ func cmdWatch(args []string) error {
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sig)
 
+	keys, restoreKeys, haveKeys := ui.Keys(os.Stdin)
+	defer restoreKeys()
+
 	t := time.NewTicker(every)
 	defer t.Stop()
+	note := ""
+	syncing := make(chan string, 1)
 	for {
 		var buf bytes.Buffer
 		if err := statusView(&buf, local, ui.Width()); err != nil {
 			fmt.Fprintln(&buf, ui.Fg(ui.Red, "  "+err.Error()))
 		}
-		watchFooter(&buf, every)
+		watchFooter(&buf, every, haveKeys, note)
 		draw(out, buf.String())
 		select {
 		case <-sig:
 			return nil
 		case <-t.C:
+		case note = <-syncing:
+		case k, open := <-keys:
+			if !open {
+				keys = nil
+				continue
+			}
+			switch k {
+			case 'q', 'Q':
+				return nil
+			case 's', 'S':
+				if note == "syncing …" {
+					continue
+				}
+				note = "syncing …"
+				go func() { syncing <- quietSync() }()
+			case 'd', 'D':
+				note = "opening the dashboard in a new tab …"
+				launch.OpenTab(mustConfig(), "dashboard", "", []string{launch.Self(), "dashboard"})
+			}
 		}
 	}
 }
 
+// quietSync runs one sync round without printing, for watch.
+func quietSync() string {
+	cfg, err := config.Load()
+	if err != nil {
+		return "sync failed: " + err.Error()
+	}
+	if cfg.Hub == "" {
+		return "no hub to sync with"
+	}
+	reg, err := fleet.LoadRegistry()
+	if err != nil {
+		return "sync failed: " + err.Error()
+	}
+	if _, err := syncer.Round(&cfg, reg, Version, syncer.Options{Requests: true}); err != nil {
+		return "sync failed: " + err.Error()
+	}
+	return "synced at " + time.Now().Format("15:04:05")
+}
+
+func mustConfig() config.Config {
+	cfg, _ := config.Load()
+	return cfg
+}
+
 // watchFooter shows the latest controller requests and whether the daemon
 // is running.
-func watchFooter(w io.Writer, every time.Duration) {
+func watchFooter(w io.Writer, every time.Duration, keys bool, note string) {
 	now := time.Now()
 	if rs := actions.RecentResults(); len(rs) > 0 {
 		fmt.Fprintln(w, ui.Dim("  RECENT REQUESTS"))
@@ -84,7 +136,14 @@ func watchFooter(w io.Writer, every time.Duration) {
 	if _, ok := daemon.Running(); ok {
 		d = ui.Fg(ui.Green, "daemon on")
 	}
-	fmt.Fprintf(w, "  %s %s\n", d, ui.Fg(ui.Faint, fmt.Sprintf("· refreshes every %s · Ctrl+C to quit", every)))
+	help := fmt.Sprintf("· refreshes every %s · Ctrl+C to quit", every)
+	if keys {
+		help = fmt.Sprintf("· every %s · s sync · d dashboard · q quit", every)
+	}
+	fmt.Fprintf(w, "  %s %s\n", d, ui.Fg(ui.Faint, help))
+	if note != "" {
+		fmt.Fprintln(w, "  "+ui.Dim(ui.Truncate(firstLine(note), ui.Width()-3)))
+	}
 }
 
 // draw repaints the screen without clearing it first, so it doesn't flicker.
