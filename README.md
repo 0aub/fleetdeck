@@ -65,7 +65,7 @@ fleetdeck init
 ```
 
 Five questions: this machine's name, what it shares, the hub repo, which
-sessions to manage, and which Claude chat may steer them.
+sessions to manage, and whether to connect the Claude desktop app.
 
 On your other machines, install and run `fleetdeck init` with the same hub.
 
@@ -73,18 +73,23 @@ On your other machines, install and run `fleetdeck init` with the same hub.
 
 There are two ways, depending on what the chat can do.
 
-**The Claude desktop app or Claude Code: `fleetdeck mcp` (recommended).**
-fleetdeck runs as a tool server on your machine, and the chat gets tools:
-`fleet_board`, `fleet_session`, `fleet_send`, `fleet_nudge`, `fleet_restart`,
-`fleet_stop` and `fleet_requests`. Print the exact setup for your machine:
+**The Claude desktop app or Claude Code (recommended):**
 
 ```sh
-fleetdeck mcp config              # acts as you, reaches every session
-fleetdeck mcp config --as duet    # acts as the controller "duet", within its scope
+fleetdeck connect desktop        # the Claude desktop app
+fleetdeck connect claude-code    # Claude Code
 ```
 
+fleetdeck adds itself to the app's settings (keeping a backup) as a tool
+server. Restart the app, and every chat gets the tools `fleet_board`,
+`fleet_session`, `fleet_send`, `fleet_nudge`, `fleet_restart`, `fleet_stop`
+and `fleet_requests`. Ask a chat "what are my Claude Code sessions doing?"
+
 Sessions on this machine are reached right away; sessions on other machines
-through the hub, within a minute.
+through the hub, within a minute. To limit what the chats can reach, add a
+controller with a scope and connect as it:
+`fleetdeck connect desktop --as NAME`. `fleetdeck mcp config` prints the
+settings for doing it by hand.
 
 **A chat that can write to GitHub: through the hub.** `fleetdeck controller
 add` prints a message to paste into the chat. The chat reads the board from
