@@ -64,5 +64,9 @@ func connectDesktop(as string) error {
 	if as == "" {
 		fmt.Println(ui.Dim("  Its chats can reach every session. To limit them: fleetdeck connect desktop --as NAME"))
 	}
+	fmt.Println()
+	fmt.Println("  To use it from your phone or claude.ai, link a chat to this computer once:")
+	fmt.Println("  open the chat in the desktop app, choose + > Add folder, and pick an empty folder.")
+	fmt.Println(ui.Dim("  The chat then reaches every machine on your hub while this one is on."))
 	return nil
 }

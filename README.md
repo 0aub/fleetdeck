@@ -83,8 +83,32 @@ fleetdeck controller add reviewer "web-*"
 fleetdeck connect desktop --as reviewer
 ```
 
-A chat that can write to GitHub can also steer through the hub directly:
-`fleetdeck controller prompt NAME` prints its setup message.
+### From your phone or claude.ai
+
+Any chat linked to a computer gets that computer's fleetdeck tools, on every
+device. No server, no tunnel, no extra account.
+
+**Pick one machine** to be the link: the one that is on most of the time.
+Through the hub it reaches the sessions on every machine, so you only link
+one. If it is off, the chat can't reach fleetdeck until it is on again;
+your sessions keep running.
+
+Once, on that machine:
+
+1. Install the Claude desktop app and sign in with the account the chat is in.
+2. Run `fleetdeck connect desktop`, then quit the app fully and open it again.
+3. Make an empty folder, for example `fleetdeck-link` in your home folder.
+   The chat can read what's in it, so keep it empty.
+4. Open the chat in the desktop app, choose **+ > Add folder**, and pick that
+   folder.
+5. Ask the chat: "Show my fleetdeck board."
+
+The chat now works from your phone and the web, as long as that machine is on
+and the desktop app is open. `fleetdeck autostart on` reopens your sessions
+when you sign in; set the desktop app to open at sign-in too.
+
+Every other machine only needs `fleetdeck init` with the same hub and
+`fleetdeck autostart on`.
 
 ## Commands
 
