@@ -55,3 +55,40 @@ func TestCollectAndGroups(t *testing.T) {
 		t.Fatalf("groups wrong: %+v", groups)
 	}
 }
+
+func TestCollectKeepsQuietRunningSessions(t *testing.T) {
+	home := t.TempDir()
+	claudeDir := filepath.Join(home, "claude")
+	t.Setenv("FLEETDECK_HOME", filepath.Join(home, "fd"))
+	t.Setenv("CLAUDE_CONFIG_DIR", claudeDir)
+	id := "33333333-3333-3333-3333-333333333333"
+	writeSession(t, claudeDir, id, filepath.Join(home, "thesis"), "run the experiments")
+	old := time.Now().Add(-10 * 24 * time.Hour)
+	os.Chtimes(filepath.Join(claudeDir, "projects", "p", id+".jsonl"), old, old)
+
+	cfg := config.Default()
+	entries, _, _ := Collect(&cfg, &Registry{}, time.Now())
+	if len(entries) != 0 {
+		t.Fatal("a quiet stopped session should stay hidden")
+	}
+	os.MkdirAll(filepath.Join(claudeDir, "sessions"), 0o755)
+	b, _ := json.Marshal(map[string]any{"pid": os.Getpid(), "sessionId": id})
+	os.WriteFile(filepath.Join(claudeDir, "sessions", "1.json"), b, 0o644)
+	entries, _, _ = Collect(&cfg, &Registry{}, time.Now())
+	if len(entries) != 1 || entries[0].State == Stopped {
+		t.Fatalf("a running session must show however quiet: %+v", entries)
+	}
+}
+
+func TestNewestTranscriptIn(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "projects", "-home-aub-boo-ms-thesis-exps")
+	os.MkdirAll(p, 0o755)
+	os.WriteFile(filepath.Join(p, "a.jsonl"), nil, 0o644)
+	later := time.Now().Add(time.Minute)
+	os.WriteFile(filepath.Join(p, "b.jsonl"), nil, 0o644)
+	os.Chtimes(filepath.Join(p, "b.jsonl"), later, later)
+	if got := newestTranscriptIn(dir, "/home/aub/boo/ms-thesis-exps"); filepath.Base(got) != "b.jsonl" {
+		t.Fatalf("got %q", got)
+	}
+}

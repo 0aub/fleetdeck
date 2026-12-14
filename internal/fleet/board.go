@@ -69,7 +69,27 @@ func Collect(cfg *config.Config, reg *Registry, now time.Time) ([]Entry, bool, e
 		sessions = append(sessions, claude.Session{ID: m.ID, Cwd: m.Cwd, Title: m.Name})
 	}
 
+	// a running session stays on the board however long it has been quiet
 	running := claude.FindRunning(claudeDir)
+	addRunning := func(path string) {
+		if path == "" {
+			return
+		}
+		s, err := claude.ReadSession(path)
+		if err != nil || seen[s.ID] || s.Cwd == "" || s.OneShot() {
+			return
+		}
+		sessions = append(sessions, s)
+		seen[s.ID] = true
+	}
+	for id := range running.ByID {
+		if !seen[id] {
+			addRunning(findTranscript(claudeDir, id))
+		}
+	}
+	for cwd := range running.ByCwd {
+		addRunning(newestTranscriptIn(claudeDir, cwd))
+	}
 	newest := newestPerCwd(sessions)
 	res := project.NewResolver()
 	names := nameTaker{reg: reg, used: map[string]bool{}}
@@ -202,4 +222,27 @@ func Find(entries []Entry, ref string) (Entry, bool) {
 		}
 	}
 	return Entry{}, false
+}
+
+// newestTranscriptIn returns the newest conversation file Claude Code keeps
+// for a folder. Claude Code names the folder's directory after its path,
+// with every character other than a letter or digit turned into "-".
+func newestTranscriptIn(claudeDir, cwd string) string {
+	enc := []rune(filepath.ToSlash(filepath.Clean(cwd)))
+	for i, r := range enc {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			enc[i] = '-'
+		}
+	}
+	files, _ := filepath.Glob(filepath.Join(claudeDir, "projects", string(enc), "*.jsonl"))
+	newest, newestAt := "", time.Time{}
+	for _, f := range files {
+		if strings.HasPrefix(filepath.Base(f), "agent-") {
+			continue
+		}
+		if st, err := os.Stat(f); err == nil && st.ModTime().After(newestAt) {
+			newest, newestAt = f, st.ModTime()
+		}
+	}
+	return newest
 }
