@@ -1,6 +1,9 @@
 package ui
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestBannerLinesPlain(t *testing.T) {
 	Enabled = false
@@ -56,5 +59,21 @@ func TestFullBannerFitsItsThreshold(t *testing.T) {
 	}
 	if n := len([]rune(taglineLine(fullBannerCols, "v0.1.0-test2"))); n > fullBannerCols {
 		t.Fatalf("tagline is %d columns", n)
+	}
+}
+
+func TestTruncateKeepsColors(t *testing.T) {
+	Enabled = true
+	defer func() { Enabled = false }()
+	s := Fg(Green, "working") + " " + Fg(Red, "stopped")
+	if Truncate(s, 20) != s {
+		t.Fatal("short text changed")
+	}
+	got := Truncate(s, 10)
+	if VisibleWidth(got) != 10 || !strings.HasSuffix(got, "…\x1b[0m") {
+		t.Fatalf("got %q (width %d)", got, VisibleWidth(got))
+	}
+	if Truncate(strings.Repeat("─", 5), 5) != strings.Repeat("─", 5) {
+		t.Fatal("exact width cut")
 	}
 }

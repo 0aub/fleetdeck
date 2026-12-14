@@ -159,12 +159,36 @@ func Pad(s string, w int) string {
 // Truncate cuts s to at most w visible runes, ending with "…" when cut.
 // It expects s without escape codes.
 func Truncate(s string, w int) string {
-	r := []rune(s)
-	if len(r) <= w {
+	if VisibleWidth(s) <= w {
 		return s
 	}
-	if w <= 1 {
-		return string(r[:w])
+	if w <= 0 {
+		return ""
 	}
-	return string(r[:w-1]) + "…"
+	// copy color codes as they are; count only visible characters
+	var b strings.Builder
+	n, esc, colored := 0, false, false
+	for _, r := range s {
+		switch {
+		case esc:
+			b.WriteRune(r)
+			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+				esc = false
+			}
+		case r == '\x1b':
+			esc, colored = true, true
+			b.WriteRune(r)
+		default:
+			if n == w-1 {
+				b.WriteRune('…')
+				if colored {
+					b.WriteString("\x1b[0m")
+				}
+				return b.String()
+			}
+			b.WriteRune(r)
+			n++
+		}
+	}
+	return b.String()
 }
