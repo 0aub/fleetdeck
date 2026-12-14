@@ -87,7 +87,7 @@ func mcpServer(from, as string) *mcp.Server {
 			"In every action, set from to your role in a few words (for example \"lead architect\"), so the session and the user know who asked. " +
 			"Actions on another machine are carried out on that machine's next sync, within about a minute; check them with fleet_requests.",
 		Tools: []mcp.Tool{
-			{Name: "fleet_board", Description: "Every session you can reach: machine, project, state (working, waiting, idle, stopped, offline) and the start of its latest reply. Waiting sessions come first.",
+			{Name: "fleet_board", Description: "Every session you can reach: machine, project, state (working, waiting, idle, closed, disconnected) and the start of its latest reply. Waiting sessions come first.",
 				InputSchema: mcp.Schema(nil), Run: t.board},
 			{Name: "fleet_session", Description: "One session in full: its title, state, project, machine and whole latest reply.",
 				InputSchema: mcp.Schema(session), Run: t.session},
@@ -115,24 +115,31 @@ type mcpTools struct {
 
 // by describes who is calling: the role the chat gave, and the app.
 func (t *mcpTools) by(a map[string]any) string {
-	app := ""
-	if t.client != nil {
-		app = map[string]string{"claude-ai": "Claude desktop", "claude-code": "Claude Code"}[t.client()]
-		if app == "" {
-			app = t.client()
-		}
-	}
 	role := strings.TrimSpace(mcp.Str(a, "from"))
 	if r := []rune(role); len(r) > 60 {
 		role = string(r[:60])
 	}
-	switch {
-	case role != "" && app != "":
-		return role + " (" + app + ")"
-	case role != "":
-		return role
+	if role != "" {
+		return role // the role the chat gave says it all
 	}
-	return app
+	if t.client != nil {
+		return appName(t.client())
+	}
+	return ""
+}
+
+// appName turns an MCP client's name into the app a person knows.
+func appName(client string) string {
+	c := strings.ToLower(client)
+	switch {
+	case c == "":
+		return ""
+	case c == "claude-ai", strings.HasPrefix(c, "local-agent-mode"), strings.Contains(c, "desktop"):
+		return "Claude desktop"
+	case strings.Contains(c, "claude-code"):
+		return "Claude Code"
+	}
+	return client
 }
 
 // view is everything the tools need, read fresh on each call.
@@ -309,7 +316,7 @@ func (t *mcpTools) act(a map[string]any, action, text string) (string, error) {
 		return "", fmt.Errorf("no session %q that you can reach (see fleet_board)", name)
 	}
 	if e.State == fleet.Offline {
-		return "", fmt.Errorf("%s is on %s, which is offline; the request would wait until it comes back", e.Name, e.Machine)
+		return "", fmt.Errorf("%s is on %s, which is disconnected; the request would wait until it comes back", e.Name, e.Machine)
 	}
 	if err := queueRequestBy(e.Name, t.from, t.by(a), action, text); err != nil {
 		return "", err

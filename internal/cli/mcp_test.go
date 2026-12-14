@@ -81,7 +81,7 @@ func TestMCPScopesAndRemoteRequests(t *testing.T) {
 
 func TestMCPSenderLabel(t *testing.T) {
 	tl := &mcpTools{from: "fleetdeck@desk", client: func() string { return "claude-ai" }}
-	if got := tl.by(map[string]any{"from": "animate architect"}); got != "animate architect (Claude desktop)" {
+	if got := tl.by(map[string]any{"from": "animate architect"}); got != "animate architect" {
 		t.Fatalf("got %q", got)
 	}
 	if got := tl.by(map[string]any{}); got != "Claude desktop" {
@@ -97,5 +97,13 @@ func TestMCPSenderLabel(t *testing.T) {
 	req := hub.RequestContentBy("duet", "phone assistant", hub.ActNudge, "")
 	if !strings.Contains(req, "by: phone assistant\n") {
 		t.Fatalf("request: %q", req)
+	}
+}
+
+func TestAppName(t *testing.T) {
+	for in, want := range map[string]string{"local-agent-mode-fleetdeck": "Claude desktop", "claude-ai": "Claude desktop", "claude-code": "Claude Code", "other": "other"} {
+		if got := appName(in); got != want {
+			t.Errorf("%s: %q", in, got)
+		}
 	}
 }
