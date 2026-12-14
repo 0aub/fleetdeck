@@ -73,13 +73,13 @@ fleetdeck adds itself to the app's settings (keeping a backup). Restart the
 app, and its chats can read the board and message your sessions. Ask one:
 "What are my Claude Code sessions doing?"
 
-Chats give their role when they act ("my-app architect"), so every request
+Chats give their role when they act ("lead architect"), so every request
 shows who sent it. To limit what chats can reach, make a controller with a
 scope and connect as it:
 
 ```sh
-fleetdeck controller add architect "my-app-*"
-fleetdeck connect desktop --as architect
+fleetdeck controller add reviewer "web-*"
+fleetdeck connect desktop --as reviewer
 ```
 
 A chat that can write to GitHub can also steer through the hub directly:
@@ -129,19 +129,34 @@ Use it on a computer whose work shouldn't leave it. Folder paths are never share
 
 ## How it works
 
-```
- your machines                         GitHub (private)              Claude chats
- ┌──────────────────┐   every minute   ┌────────────────────┐  tools  ┌──────────────┐
- │ fleetdeck daemon │ ───────────────▶ │ hub repo           │         │ desktop app, │
- │ Claude Code      │   status, board  │  board   (status)  │ ◀────── │ Claude Code  │
- │ sessions         │ ◀─────────────── │  main    (requests)│         │ (fleetdeck   │
- └──────────────────┘     requests     └────────────────────┘         │  connect)    │
-                                                                      └──────────────┘
+```mermaid
+flowchart LR
+    subgraph machines["Your machines"]
+        S["Claude Code sessions"]
+        D["fleetdeck daemon"]
+        S <--> D
+    end
+    subgraph github["GitHub, private"]
+        H[("hub repo<br/>board · status · requests")]
+    end
+    subgraph chats["Claude apps"]
+        C["desktop app,<br/>Claude Code"]
+    end
+    D -- "status and board,<br/>every minute" --> H
+    H -- "requests" --> D
+    C -- "fleet tools<br/>(fleetdeck connect)" --> D
 ```
 
-- A background helper (the daemon) syncs each machine with the hub every minute.
-- Sessions on the same machine are reached at once; sessions on another machine get the request through the hub within a minute.
-- GitHub shows "recent pushes" on the hub's `board` and `status/*` branches. Ignore it: they hold live data and are never merged.
+- **On each machine,** the fleetdeck daemon reads its Claude Code sessions and
+  syncs with the hub every minute.
+- **The hub** is a private GitHub repo you own. Each machine publishes its
+  sessions there, and requests for a session on another machine wait there
+  until that machine picks them up.
+- **Claude apps** get fleetdeck as a set of tools. A request for a session on
+  the same machine is carried out at once; one for another machine goes
+  through the hub and arrives within a minute.
+- GitHub shows "recent pushes" on the hub's `board` and `status/*` branches.
+  Ignore it: they hold live data and are never merged.
 
 ## Build from source
 
