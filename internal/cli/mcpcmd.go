@@ -309,6 +309,7 @@ func mcpConfig(as string) error {
 	if desktopNote != "" {
 		fmt.Println(ui.Dim("  " + desktopNote))
 	}
+	fmt.Println(ui.Dim("  Or let fleetdeck do it: fleetdeck connect desktop"))
 	fmt.Println()
 	fmt.Println(ui.Bold("  Claude Code"))
 	cc := "claude mcp add --scope user fleetdeck -- " + launch.ShellJoin(append([]string{launch.Self()}, cargsFor(as)...))
