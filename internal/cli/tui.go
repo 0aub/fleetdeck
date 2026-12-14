@@ -36,6 +36,7 @@ const (
 type tuiRow struct {
 	header string // a section title, or "" for a session row
 	color  ui.RGB // section color
+	kind   fleet.SectionKind
 	entry  fleet.Entry
 }
 
@@ -55,6 +56,8 @@ type tui struct {
 	statusT time.Time
 	busy    bool
 	done    chan string
+
+	showArchived bool
 }
 
 func entryKey(e fleet.Entry) string { return e.Machine + "/" + e.ID }
@@ -117,32 +120,19 @@ func (t *tui) load() {
 	}
 	_, t.daemonOn = daemon.Running()
 
+	st.reg.MarkArchived(t.entries)
 	t.rows = nil
-	var waiting []fleet.Entry
-	for _, e := range t.entries {
-		if e.State == fleet.Waiting {
-			waiting = append(waiting, e)
+	for _, sec := range fleet.Sections(t.entries, t.showArchived) {
+		color := ui.Hex(sec.Color)
+		switch sec.Kind {
+		case fleet.SectionWaiting:
+			color = ui.Yellow
+		case fleet.SectionClosed, fleet.SectionArchived:
+			color = ui.OffGray
 		}
-	}
-	if len(waiting) > 0 {
-		t.rows = append(t.rows, tuiRow{header: "WAITING FOR YOU", color: ui.Yellow})
-		for _, e := range waiting {
-			t.rows = append(t.rows, tuiRow{entry: e})
-		}
-	}
-	for _, g := range fleet.Groups(t.entries) {
-		var rest []fleet.Entry
-		for _, e := range g.Entries {
-			if e.State != fleet.Waiting {
-				rest = append(rest, e)
-			}
-		}
-		if len(rest) == 0 {
-			continue
-		}
-		t.rows = append(t.rows, tuiRow{header: g.Project, color: ui.Hex(g.Color)})
-		for _, e := range rest {
-			t.rows = append(t.rows, tuiRow{entry: e})
+		t.rows = append(t.rows, tuiRow{header: sec.Title, color: color, kind: sec.Kind})
+		for _, e := range sec.Entries {
+			t.rows = append(t.rows, tuiRow{entry: e, kind: sec.Kind})
 		}
 	}
 
@@ -303,6 +293,16 @@ func (t *tui) key(k ui.Key) bool {
 		}
 	case 'a':
 		t.adopt()
+	case 'x':
+		t.archive()
+	case 'h':
+		t.showArchived = !t.showArchived
+		if t.showArchived {
+			t.setStatus("showing archived sessions (h hides them)")
+		} else {
+			t.setStatus("archived sessions hidden")
+		}
+		t.load()
 	case 'n':
 		t.act(hub.ActNudge, "")
 	case 'r':
@@ -410,17 +410,24 @@ func (t *tui) draw(out io.Writer) {
 // machine's state beside it (or under it on a narrow screen).
 func (t *tui) header(w int) []string {
 	machines := map[string]bool{}
-	waiting := 0
+	waiting, shown := 0, 0
 	for _, e := range t.entries {
 		machines[e.Machine] = true
+		if e.Archived {
+			continue
+		}
+		shown++
 		if e.State == fleet.Waiting {
 			waiting++
 		}
 	}
 	nm := max(1, len(machines))
-	first := fmt.Sprintf("%d %s · %d %s", nm, plural(nm, "machine", "machines"), len(t.entries), plural(len(t.entries), "session", "sessions"))
+	first := fmt.Sprintf("%d %s · %d %s", nm, plural(nm, "machine", "machines"), shown, plural(shown, "session", "sessions"))
 	if waiting > 0 {
 		first += " · " + ui.Fg(ui.Yellow, fmt.Sprintf("%d waiting for you", waiting))
+	}
+	if n := fleet.CountArchived(t.entries); n > 0 && !t.showArchived {
+		first += ui.Dim(fmt.Sprintf(" · %d archived", n))
 	}
 	hubLine := ui.Dim("no hub · this machine only")
 	machine := ""
@@ -506,9 +513,12 @@ func (t *tui) list(w, height int) []string {
 		if multi {
 			cols += ui.Dim(ui.Pad(ui.Truncate(e.Machine, 10), 10)) + " "
 		}
-		cols += ui.Fg(stateRGB(e.State), ui.Pad(string(e.State), 8)) + " " + ui.Dim(ui.Pad(age(e.LastActivity, time.Now()), 4)) + "  "
+		cols += ui.Fg(stateRGB(e.State), ui.Pad(e.State.Label(), 8)) + " " + ui.Dim(ui.Pad(age(e.LastActivity, time.Now()), 4)) + "  "
 		rest := w - 1 - ui.VisibleWidth(cols)
 		detail := detailOf(e)
+		if r.kind == fleet.SectionClosed || r.kind == fleet.SectionArchived {
+			detail = e.Project + " · " + detail // these sections mix projects
+		}
 		if i == sel {
 			detail = ui.Fg(ui.Text, detail)
 		} else {
@@ -541,7 +551,7 @@ func (t *tui) detail(w, height int) []string {
 	}
 	var all []string
 	add := func(s string) { all = append(all, s) }
-	add("  " + ui.Fg(ui.Hex(e.Color), ui.BarGlyph) + " " + ui.Bold(e.Name) + "  " + ui.Fg(stateRGB(e.State), string(e.State)) +
+	add("  " + ui.Fg(ui.Hex(e.Color), ui.BarGlyph) + " " + ui.Bold(e.Name) + "  " + ui.Fg(stateRGB(e.State), e.State.Label()) +
 		ui.Dim(" · "+ago(e.LastActivity, time.Now())))
 	meta := []string{"project " + e.Project, e.Machine}
 	if e.Managed {
@@ -699,11 +709,11 @@ func (t *tui) footer(w int) []string {
 	case modeActivity:
 		keys = " ↑↓ scroll · tab or esc back"
 	default:
-		keys = " ↑↓ move · enter open · tab activity · m message · n nudge · r restart · s stop/start · a adopt · q quit"
+		keys = " ↑↓ move · enter open · tab activity · m message · n nudge · r restart · s stop/start · a manage · x archive · h archived · q quit"
 	}
 	if ui.VisibleWidth(keys) > w-1 {
 		short := map[tuiMode]string{
-			modeList:   " ↑↓ move · enter open · tab activity · m msg · n nudge · r restart · s stop · a adopt · q quit",
+			modeList:   " ↑↓ move · enter open · tab activity · m msg · n nudge · r restart · s stop · a manage · x archive · q quit",
 			modeDetail: " ↑↓ scroll · m msg · n nudge · r restart · s stop · esc back",
 		}[t.mode]
 		if short != "" {
@@ -752,5 +762,41 @@ func (t *tui) adopt() {
 	}
 	t.sel = entryKey(fleet.Entry{Machine: e.Machine, ID: e.ID})
 	t.setStatus("✓ " + name + " is managed now: it reopens after a crash")
+	t.load()
+}
+
+// archive hides the selected session from the board, or shows an archived
+// one again. A managed session stops being managed when archived.
+func (t *tui) archive() {
+	e, ok := t.selected()
+	if !ok {
+		return
+	}
+	if e.Archived {
+		t.st.reg.SetArchived(e.ID, false)
+		if err := t.st.reg.Save(); err != nil {
+			t.setStatus("✗ " + err.Error())
+			return
+		}
+		t.setStatus("✓ " + e.Name + " is back on the board")
+		t.load()
+		return
+	}
+	if e.State != fleet.Stopped && e.State != fleet.Offline {
+		t.setStatus("✗ " + e.Name + " is running: stop it first (s), then archive it")
+		return
+	}
+	note := ""
+	if e.Managed && e.Machine == t.st.cfg.Machine {
+		t.st.reg.Remove(e.Name)
+		note = "; no longer managed"
+	}
+	t.st.reg.SetArchived(e.ID, true)
+	if err := t.st.reg.Save(); err != nil {
+		t.setStatus("✗ " + err.Error())
+		return
+	}
+	t.moveSel(1)
+	t.setStatus("✓ archived " + e.Name + note + " (h shows archived sessions)")
 	t.load()
 }

@@ -156,6 +156,14 @@ func (t *mcpTools) load() (*mcpView, error) {
 		v.all = syncer.Merge(st.entries, st.cfg.Machine, v.cache)
 		v.ctl, _ = hub.LoadControllers(hub.New(st.cfg.Hub, config.Dir()).Dir)
 	}
+	v.st.reg.MarkArchived(v.all)
+	visible := v.all[:0:0]
+	for _, e := range v.all {
+		if !e.Archived {
+			visible = append(visible, e)
+		}
+	}
+	v.all = visible
 	if t.as != "" {
 		v.scoped = true
 		if _, ok := v.ctl.Controllers[t.as]; !ok {
@@ -208,7 +216,7 @@ func boardText(all []fleet.Entry, now, fetched time.Time, fleetWide bool) string
 		if !e.Managed {
 			managed = ", not managed"
 		}
-		fmt.Fprintf(&b, "- %s (%s, %s %s%s): %s\n", e.Name, e.Machine, e.State, ago(e.LastActivity, now), managed, latest)
+		fmt.Fprintf(&b, "- %s (%s, %s %s%s): %s\n", e.Name, e.Machine, e.State.Label(), ago(e.LastActivity, now), managed, latest)
 	}
 	var waiting []fleet.Entry
 	for _, e := range all {
@@ -251,7 +259,7 @@ func (t *mcpTools) session(a map[string]any) (string, error) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\nmachine: %s\nproject: %s\nstate: %s (last activity %s)\nmanaged: %v\n",
-		e.Name, e.Machine, e.Project, e.State, ago(e.LastActivity, v.st.now), e.Managed)
+		e.Name, e.Machine, e.Project, e.State.Label(), ago(e.LastActivity, v.st.now), e.Managed)
 	if len(e.Touches) > 0 {
 		fmt.Fprintf(&b, "also touches: %s\n", strings.Join(e.Touches, ", "))
 	}

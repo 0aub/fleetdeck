@@ -43,37 +43,21 @@ func renderBoard(w io.Writer, entries []fleet.Entry, o boardOptions) {
 		return
 	}
 
-	var waiting []fleet.Entry
-	for _, e := range entries {
-		if e.State == fleet.Waiting {
-			waiting = append(waiting, e)
-		}
-	}
-	if len(waiting) > 0 {
-		fmt.Fprintln(w, "  "+ui.Fg(ui.Yellow, ui.Bold("WAITING FOR YOU")))
-		for _, e := range waiting {
-			fmt.Fprintln(w, row(e, o, width))
-		}
-		fmt.Fprintln(w)
-	}
-
 	unmanaged := false
-	for _, g := range fleet.Groups(entries) {
-		var rows []string
-		for _, e := range g.Entries {
-			if e.State == fleet.Waiting {
-				continue // already listed at the top
-			}
-			rows = append(rows, row(e, o, width))
+	for _, sec := range fleet.Sections(entries, false) {
+		var head string
+		switch sec.Kind {
+		case fleet.SectionWaiting:
+			head = ui.Fg(ui.Yellow, ui.Bold(sec.Title))
+		case fleet.SectionClosed:
+			head = ui.Fg(ui.OffGray, ui.Bold(sec.Title))
+		default:
+			head = ui.Fg(ui.Hex(sec.Color), ui.BarGlyph) + " " + ui.Fg(ui.Hex(sec.Color), ui.Bold(sec.Title))
+		}
+		fmt.Fprintln(w, "  "+head)
+		for _, e := range sec.Entries {
+			fmt.Fprintln(w, row(e, o, width))
 			unmanaged = unmanaged || !e.Managed
-		}
-		if len(rows) == 0 {
-			continue // every session of this project is waiting
-		}
-		bar := ui.Fg(ui.Hex(g.Color), ui.BarGlyph)
-		fmt.Fprintln(w, "  "+bar+" "+ui.Fg(ui.Hex(g.Color), ui.Bold(g.Project)))
-		for _, r := range rows {
-			fmt.Fprintln(w, r)
 		}
 		fmt.Fprintln(w)
 	}
@@ -98,7 +82,7 @@ func row(e fleet.Entry, o boardOptions, width int) string {
 		b.WriteString(ui.Pad(ui.Dim(ui.Truncate(e.Machine, colMachine-1)), colMachine))
 		used += colMachine
 	}
-	b.WriteString(ui.Pad(ui.Fg(e.State.Color(), string(e.State)), colState+2))
+	b.WriteString(ui.Pad(ui.Fg(e.State.Color(), e.State.Label()), colState+2))
 	b.WriteString(ui.Pad(ui.Dim(age(e.LastActivity, o.Now)), colAge+1))
 	used += colState + 2 + colAge + 1
 

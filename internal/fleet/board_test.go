@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,7 +64,7 @@ func TestCollectKeepsQuietRunningSessions(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", claudeDir)
 	id := "33333333-3333-3333-3333-333333333333"
 	writeSession(t, claudeDir, id, filepath.Join(home, "thesis"), "run the experiments")
-	old := time.Now().Add(-10 * 24 * time.Hour)
+	old := time.Now().Add(-40 * 24 * time.Hour)
 	os.Chtimes(filepath.Join(claudeDir, "projects", "p", id+".jsonl"), old, old)
 
 	cfg := config.Default()
@@ -90,5 +91,43 @@ func TestNewestTranscriptIn(t *testing.T) {
 	os.Chtimes(filepath.Join(p, "b.jsonl"), later, later)
 	if got := newestTranscriptIn(dir, "/home/aub/boo/ms-thesis-exps"); filepath.Base(got) != "b.jsonl" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestSections(t *testing.T) {
+	now := time.Now()
+	entries := []Entry{
+		{Name: "a", ID: "1", Project: "web", State: Working, Managed: true},
+		{Name: "b", ID: "2", Project: "web", State: Stopped, Managed: true},             // managed: stays in its project
+		{Name: "c", ID: "3", Project: "docs", State: Stopped, LastActivity: now},        // closed, newest
+		{Name: "d", ID: "4", Project: "web", State: Stopped, LastActivity: now.Add(-1)}, // closed
+		{Name: "e", ID: "5", Project: "web", State: Waiting},
+		{Name: "f", ID: "6", Project: "web", State: Stopped, Archived: true},
+	}
+	secs := Sections(entries, false)
+	var got []string
+	for _, s := range secs {
+		names := ""
+		for _, e := range s.Entries {
+			names += e.Name
+		}
+		got = append(got, s.Title+":"+names)
+	}
+	want := "WAITING FOR YOU:e web:ab CLOSED:cd"
+	if strings.Join(got, " ") != want {
+		t.Fatalf("got %q, want %q", strings.Join(got, " "), want)
+	}
+	if secs := Sections(entries, true); secs[len(secs)-1].Title != "ARCHIVED" || secs[len(secs)-1].Entries[0].Name != "f" {
+		t.Fatal("archived section missing")
+	}
+	r := &Registry{}
+	r.SetArchived("3", true)
+	r.SetArchived("3", true)
+	if len(r.Archived) != 1 || !r.IsArchived("3") {
+		t.Fatal("archive twice")
+	}
+	r.SetArchived("3", false)
+	if r.IsArchived("3") {
+		t.Fatal("unarchive")
 	}
 }

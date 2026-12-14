@@ -74,6 +74,14 @@ func statusView(w io.Writer, local bool, width int) error {
 		cache = syncer.LoadCache()
 		entries, fleetWide = syncer.Merge(st.entries, st.cfg.Machine, cache), true
 	}
+	st.reg.MarkArchived(entries)
+	shown := entries[:0:0]
+	for _, e := range entries {
+		if !e.Archived {
+			shown = append(shown, e)
+		}
+	}
+	entries = shown
 	title := fmt.Sprintf("fleetdeck · %s · %d %s", st.cfg.Machine, len(entries), plural(len(entries), "session", "sessions"))
 	if fleetWide {
 		machines := len(cache.Remotes)

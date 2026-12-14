@@ -125,7 +125,7 @@ func boardMarkdown(all []fleet.Entry, machines []Machine, remotesResults [][]Res
 		fmt.Fprintf(&b, "<details><summary>%d other recent %s (not managed)</summary>\n\n", len(unmanaged), plural(len(unmanaged), "session", "sessions"))
 		b.WriteString("| Session | Project | Machine | State | Last activity |\n|---|---|---|---|---|\n")
 		for _, e := range unmanaged {
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", cell(e.Name), cell(e.Project), cell(e.Machine), e.State, clock(e.LastActivity))
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", cell(e.Name), cell(e.Project), cell(e.Machine), e.State.Label(), clock(e.LastActivity))
 		}
 		b.WriteString("\n</details>\n\n")
 	}
@@ -166,7 +166,7 @@ func stateCell(s fleet.State) string {
 	if s == fleet.Waiting {
 		return "**waiting**"
 	}
-	return string(s)
+	return s.Label()
 }
 
 func latest(e fleet.Entry) string {
