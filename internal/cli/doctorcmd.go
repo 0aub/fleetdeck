@@ -71,21 +71,69 @@ func cmdDoctor(args []string) error {
 			fmt.Printf("    %s %d\n", ui.Pad(k, 12), counts[k])
 		}
 	}
-	fmt.Println(ui.Dim(fmt.Sprintf("\n    newest of them (quiet = no activity in %d days and not running):", cfg.RecentDays)))
-	shown := 0
-	for _, h := range hidden {
-		if reasonKind(h.Reason) == "subagent" {
-			continue
+	if counts["quiet"] > 0 {
+		fmt.Println(ui.Dim(fmt.Sprintf("\n    quiet ones (no activity in %d days, not running), newest first:", cfg.RecentDays)))
+		shown := 0
+		for _, h := range hidden {
+			if reasonKind(h.Reason) != "quiet" {
+				continue
+			}
+			where, title := projectFolder(h.Path), ""
+			if sess, err := claude.ReadSession(h.Path); err == nil {
+				if sess.Cwd != "" {
+					where = sess.Cwd
+				}
+				title = oneLineTitle(sess.Title)
+			}
+			fmt.Printf("    %s %s %s\n", ui.Dim(h.At.Format("Jan 2 15:04")), ui.Pad(ui.Truncate(title, 34), 34), ui.Dim(ui.Truncate(where, 40)))
+			if shown++; shown == 10 {
+				break
+			}
 		}
-		folder := filepath.Base(filepath.Dir(h.Path))
-		fmt.Printf("    %s %s\n", ui.Pad(ui.Truncate(folder, 40), 40), ui.Dim(h.Reason))
-		if shown++; shown == 10 {
-			break
-		}
+		fmt.Println(ui.Dim("    show them: fleetdeck config recent-days 7 · a quiet session shows again once it runs"))
 	}
-	fmt.Println(ui.Dim("\n    show older ones: fleetdeck config recent-days 7 · a quiet session shows again once it runs"))
+	if launch.IsWSL() {
+		windowsClaude(since)
+	}
 	return nil
 }
+
+// projectFolder turns Claude Code's folder name back into a readable path.
+func projectFolder(transcript string) string {
+	return strings.ReplaceAll(filepath.Base(filepath.Dir(transcript)), "-", "/")
+}
+
+// windowsClaude reports Claude Code conversations kept on the Windows side,
+// which fleetdeck running inside WSL doesn't read.
+func windowsClaude(since time.Time) {
+	drives, _ := os.ReadDir("/mnt")
+	for _, d := range drives {
+		if len(d.Name()) != 1 {
+			continue
+		}
+		users, _ := os.ReadDir("/mnt/" + d.Name() + "/Users")
+		for _, u := range users {
+			dir := "/mnt/" + d.Name() + "/Users/" + u.Name() + "/.claude"
+			if _, err := os.Stat(filepath.Join(dir, "projects")); err != nil {
+				continue
+			}
+			found, _ := claude.Discover(dir, since)
+			fmt.Printf("\n  %s\n", ui.Bold("Claude Code on Windows"))
+			fmt.Printf("    %d recent %s in %s\n", len(found), plural(len(found), "session", "sessions"), dir)
+			for i, s := range found {
+				if i == 5 {
+					break
+				}
+				fmt.Printf("    %s %s\n", ui.Pad(ui.Truncate(oneLineTitle(s.Title), 44), 44), ui.Dim(s.Cwd))
+			}
+			if len(found) > 0 {
+				fmt.Println(ui.Dim("    fleetdeck inside WSL doesn't show these yet"))
+			}
+		}
+	}
+}
+
+func oneLineTitle(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 func reasonKind(r string) string {
 	switch {
