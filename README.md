@@ -129,32 +129,17 @@ Use it on a computer whose work shouldn't leave it. Folder paths are never share
 
 ## How it works
 
-```mermaid
-flowchart LR
-    subgraph machines["Your machines"]
-        S["Claude Code sessions"]
-        D["fleetdeck daemon"]
-        S <--> D
-    end
-    subgraph github["GitHub, private"]
-        H[("hub repo<br/>board · status · requests")]
-    end
-    subgraph chats["Claude apps"]
-        C["desktop app,<br/>Claude Code"]
-    end
-    D -- "status and board,<br/>every minute" --> H
-    H -- "requests" --> D
-    C -- "fleet tools<br/>(fleetdeck connect)" --> D
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-it-works-dark.svg">
+  <img src="docs/images/how-it-works-light.svg" width="100%" alt="Claude apps reach fleetdeck on this machine through the fleet tools; machines exchange status and requests through the hub every minute">
+</picture>
 
-- **On each machine,** the fleetdeck daemon reads its Claude Code sessions and
-  syncs with the hub every minute.
+- **On each machine,** fleetdeck reads its Claude Code sessions, opens them in
+  tabs and restarts them after a crash. Its daemon syncs with the hub every minute.
 - **The hub** is a private GitHub repo you own. Each machine publishes its
-  sessions there, and requests for a session on another machine wait there
-  until that machine picks them up.
-- **Claude apps** get fleetdeck as a set of tools. A request for a session on
-  the same machine is carried out at once; one for another machine goes
-  through the hub and arrives within a minute.
+  sessions there, and requests for a session on another machine wait there.
+- **Claude apps** get fleetdeck as tools. They reach this machine's sessions
+  at once, and other machines' sessions through the hub.
 - GitHub shows "recent pushes" on the hub's `board` and `status/*` branches.
   Ignore it: they hold live data and are never merged.
 
