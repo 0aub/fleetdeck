@@ -24,6 +24,8 @@ type Session struct {
 	ID    string
 	Cwd   string
 	Color string // tab color, "#RRGGBB"
+	// Args are extra claude flags for this session only.
+	Args []string
 }
 
 // ErrRunning means the session already has a live process.
@@ -129,6 +131,7 @@ func SessionArgs(cfg config.Config, s Session, prompt string) []string {
 		args = append(args, "--session-id", s.ID)
 	}
 	args = append(args, "--name", s.Name, "--remote-control", s.Name)
+	args = append(args, s.Args...)
 	args = append(args, cfg.ClaudeArgs...)
 	if prompt != "" {
 		args = append(args, prompt)
@@ -143,7 +146,8 @@ func startBackground(cfg config.Config, s Session, prompt string) error {
 	if prompt == "" {
 		prompt = cfg.RestoreMessage
 	}
-	args := append([]string{"--resume", s.ID, "--bg", "--name", s.Name}, cfg.ClaudeArgs...)
+	args := append([]string{"--resume", s.ID, "--bg", "--name", s.Name}, s.Args...)
+	args = append(args, cfg.ClaudeArgs...)
 	args = append(args, prompt)
 	cmd := exec.Command(ClaudeBin(cfg), args...)
 	cmd.Dir = existingDir(s.Cwd)
