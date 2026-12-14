@@ -90,7 +90,8 @@ func init() {
 			short: "show or change this machine's settings",
 			long:  "sharing full: the hub gets each session's state and latest reply.\nsharing status: only names, projects, states and times leave this machine.",
 			run:   cmdConfig},
-		{name: "update", usage: "[--check]", short: "install the latest release", run: cmdUpdate},
+		{name: "doctor", short: "check what fleetdeck needs, and why a session doesn't show", run: cmdDoctor},
+		{name: "update", usage: "[--check | --from FILE]", short: "install the latest release, or a build you were sent", run: cmdUpdate},
 		{name: "version", short: "print the version", run: cmdVersion},
 		{name: "help", usage: "[COMMAND]", short: "help for fleetdeck or one command", run: cmdHelp},
 	}

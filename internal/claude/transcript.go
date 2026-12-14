@@ -246,3 +246,46 @@ func (s Session) OneShot() bool {
 	}
 	return false
 }
+
+// Hidden is a conversation file that discovery left out, and why.
+type Hidden struct {
+	Path, Reason string
+	At           time.Time
+	FirstPrompt  string
+}
+
+// Explain lists conversation files Discover leaves out, newest first.
+func Explain(claudeDir string, since time.Time) []Hidden {
+	files, _ := filepath.Glob(filepath.Join(claudeDir, "projects", "*", "*.jsonl"))
+	var out []Hidden
+	for _, f := range files {
+		h := Hidden{Path: f}
+		st, err := os.Stat(f)
+		if err != nil {
+			continue
+		}
+		h.At = st.ModTime()
+		switch {
+		case strings.HasPrefix(filepath.Base(f), "agent-"):
+			h.Reason = "subagent"
+		case h.At.Before(since):
+			h.Reason = "quiet since " + h.At.Format("Jan 2 15:04")
+		default:
+			s, err := ReadSession(f)
+			h.FirstPrompt = s.FirstPrompt
+			switch {
+			case err != nil:
+				h.Reason = "unreadable: " + err.Error()
+			case s.Cwd == "":
+				h.Reason = "no folder recorded"
+			case s.OneShot():
+				h.Reason = "one-shot run (claude -p or a relay)"
+			default:
+				continue
+			}
+		}
+		out = append(out, h)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
+	return out
+}
