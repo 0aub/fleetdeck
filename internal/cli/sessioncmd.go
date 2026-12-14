@@ -29,7 +29,7 @@ func (st *state) managedEntry(name string) (*fleet.Managed, fleet.Entry, error) 
 }
 
 func launchSession(m *fleet.Managed, e fleet.Entry) launch.Session {
-	return launch.Session{Name: m.Name, ID: m.ID, Cwd: m.Cwd, Color: e.Color, Args: m.Args}
+	return launch.Session{Name: m.Name, ID: m.ID, Cwd: m.Cwd, Color: e.Color}
 }
 
 func cmdStart(args []string) error {

@@ -25,9 +25,6 @@ type Managed struct {
 	// Paused means you stopped it on purpose: `up` and crash recovery leave
 	// it alone until you start it again.
 	Paused bool `json:"paused,omitempty"`
-	// Args are extra claude flags for this session only, such as the
-	// desk's own tools and settings.
-	Args []string `json:"args,omitempty"`
 }
 
 // Registry is the list of managed sessions on this machine, stored as
