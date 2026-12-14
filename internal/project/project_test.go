@@ -39,9 +39,9 @@ func TestProjectRules(t *testing.T) {
 		t.Errorf("worktree: got %q", got)
 	}
 
-	os.WriteFile(filepath.Join(eco, OverrideFile), []byte("# label\nproject: my-app\n"), 0o644)
+	os.WriteFile(filepath.Join(eco, OverrideFile), []byte("# label\nproject: web\n"), 0o644)
 	r = NewResolver()
-	if got := r.Of(filepath.Join(app, "src")); got != "my-app" {
+	if got := r.Of(filepath.Join(app, "src")); got != "web" {
 		t.Errorf("override from parent: got %q", got)
 	}
 

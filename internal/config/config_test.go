@@ -13,7 +13,7 @@ func TestLoadSaveRoundTrip(t *testing.T) {
 	}
 	c.Hub = "you/fleet-hub"
 	c.Sharing = ShareStatus
-	c.ProjectColors["my-app"] = "#3B82F6"
+	c.ProjectColors["web"] = "#3B82F6"
 	if err := c.Save(); err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +21,7 @@ func TestLoadSaveRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Hub != "you/fleet-hub" || got.Sharing != ShareStatus || got.ProjectColors["my-app"] != "#3B82F6" {
+	if got.Hub != "you/fleet-hub" || got.Sharing != ShareStatus || got.ProjectColors["web"] != "#3B82F6" {
 		t.Fatalf("round trip lost data: %+v", got)
 	}
 }

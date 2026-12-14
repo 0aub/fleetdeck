@@ -41,7 +41,7 @@ func cmdController(args []string) error {
 	switch args[0] {
 	case "add":
 		if len(args) < 2 {
-			return usagef(`usage: fleetdeck controller add NAME [SCOPE...]   (SCOPE: "*", "my-app-*", "project:my-app", "!name")`)
+			return usagef(`usage: fleetdeck controller add NAME [SCOPE...]   (SCOPE: "*", "web-*", "project:web", "!name")`)
 		}
 		scope := args[2:]
 		if len(scope) == 0 {

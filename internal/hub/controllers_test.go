@@ -9,12 +9,12 @@ import (
 func TestScopes(t *testing.T) {
 	c := Controllers{Controllers: map[string]Controller{
 		"duet":      {Scope: []string{"*"}},
-		"architect": {Scope: []string{"my-app-*", "!animate"}},
-		"animate":   {Scope: []string{"project:animation"}},
+		"architect": {Scope: []string{"web-*", "!web-pc-animate"}},
+		"animate":   {Scope: []string{"project:web-animate"}},
 	}}
-	research := fleet.Entry{Name: "research", Project: "my-app"}
-	animate := fleet.Entry{Name: "animate", Project: "animation"}
-	grc := fleet.Entry{Name: "grc-api", Project: "org-grc"}
+	research := fleet.Entry{Name: "web-research", Project: "web"}
+	animate := fleet.Entry{Name: "web-pc-animate", Project: "web-animate"}
+	grc := fleet.Entry{Name: "grc-api", Project: "ops-grc"}
 	cases := []struct {
 		who  string
 		e    fleet.Entry
@@ -40,7 +40,7 @@ func TestControllerChecks(t *testing.T) {
 	if CheckControllerName("duet") != nil || CheckControllerName("Duet Bot") == nil || CheckControllerName("fleetdeck-x") == nil {
 		t.Error("controller name rules wrong")
 	}
-	if CheckScope("my-app-*") != nil || CheckScope("!project:x") != nil || CheckScope("[") == nil || CheckScope("!") == nil {
+	if CheckScope("web-*") != nil || CheckScope("!project:x") != nil || CheckScope("[") == nil || CheckScope("!") == nil {
 		t.Error("scope rules wrong")
 	}
 }

@@ -87,8 +87,8 @@ func TestMCPSenderLabel(t *testing.T) {
 	if got := tl.by(map[string]any{}); got != "Claude desktop" {
 		t.Fatalf("got %q", got)
 	}
-	r := hub.Result{From: "architect", By: "my-app architect (Claude desktop)"}
-	if r.Sender() != "my-app architect (Claude desktop) as architect" {
+	r := hub.Result{From: "reviewer", By: "web architect (Claude desktop)"}
+	if r.Sender() != "web architect (Claude desktop) as reviewer" {
 		t.Fatalf("sender %q", r.Sender())
 	}
 	if (hub.Result{From: "fleetdeck@desk", By: "Claude Code"}).Sender() != "Claude Code" {

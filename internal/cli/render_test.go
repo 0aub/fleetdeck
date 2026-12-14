@@ -14,13 +14,13 @@ func TestRenderBoardPlain(t *testing.T) {
 	ui.Enabled = false
 	now := time.Date(2026, 12, 12, 16, 42, 0, 0, time.UTC)
 	entries := []fleet.Entry{
-		{Name: "research", Managed: true, Machine: "desk", Project: "my-app", Color: "#3B82F6",
+		{Name: "web-research", Managed: true, Machine: "desk", Project: "web", Color: "#3B82F6",
 			State: fleet.Waiting, LastActivity: now.Add(-2 * time.Minute),
 			LastReply: "The download is ready. May I download the RIFE model (23 MB)?"},
-		{Name: "first-run", Managed: true, Machine: "desk", Project: "my-app", Color: "#3B82F6",
+		{Name: "web-first-run", Managed: true, Machine: "desk", Project: "web", Color: "#3B82F6",
 			State: fleet.Working, LastActivity: now, LastReply: "Walking install step 9."},
 		{Name: "eco-root", Managed: false, Machine: "desk", Project: "eco", Color: "#A855F7",
-			State: fleet.Idle, LastActivity: now.Add(-3 * time.Hour), Touches: []string{"my-app", "control"}},
+			State: fleet.Idle, LastActivity: now.Add(-3 * time.Hour), Touches: []string{"web", "web-control"}},
 	}
 	var buf bytes.Buffer
 	renderBoard(&buf, entries, boardOptions{Title: "fleetdeck · desk", Width: 120, Now: now, ShowMachine: true})
@@ -28,9 +28,9 @@ func TestRenderBoardPlain(t *testing.T) {
 	for _, want := range []string{
 		"WAITING FOR YOU",
 		`"May I download the RIFE model (23 MB)?"`,
-		"▌ first-run",
+		"▌ web-first-run",
 		"working",
-		"touches: my-app, control",
+		"touches: web, web-control",
 		"gray names are seen but not managed",
 		"updated 16:42 UTC",
 	} {
@@ -38,7 +38,7 @@ func TestRenderBoardPlain(t *testing.T) {
 			t.Errorf("board is missing %q:\n%s", want, out)
 		}
 	}
-	if strings.Count(out, "research") != 1 {
+	if strings.Count(out, "web-research") != 1 {
 		t.Errorf("waiting session should appear once:\n%s", out)
 	}
 }
@@ -55,13 +55,13 @@ func TestAge(t *testing.T) {
 func TestRenderBoardSkipsAllWaitingProject(t *testing.T) {
 	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
 	entries := []fleet.Entry{
-		{Name: "qalam-paper", Project: "qalam", State: fleet.Waiting, Managed: true, LastActivity: now},
+		{Name: "notes-paper", Project: "notes", State: fleet.Waiting, Managed: true, LastActivity: now},
 		{Name: "api", Project: "site", State: fleet.Idle, Managed: true, LastActivity: now},
 	}
 	var b strings.Builder
 	renderBoard(&b, entries, boardOptions{Title: "t", Width: 100, Now: now})
 	out := b.String()
-	if strings.Count(out, "qalam") != 1 {
-		t.Fatalf("qalam should appear once, under waiting:\n%s", out)
+	if strings.Count(out, "notes") != 1 {
+		t.Fatalf("notes should appear once, under waiting:\n%s", out)
 	}
 }

@@ -18,9 +18,9 @@ import (
 type Controller struct {
 	// Scope lists the sessions it may reach, checked in order:
 	//   "*"               every session
-	//   "my-app-*"         sessions whose name matches the pattern
-	//   "project:my-app"   every session of a project
-	//   "!animation"  excludes, overriding earlier matches
+	//   "web-*"         sessions whose name matches the pattern
+	//   "project:web"   every session of a project
+	//   "!web-legacy"   excludes, overriding earlier matches
 	Scope []string  `json:"scope"`
 	Added time.Time `json:"added"`
 }

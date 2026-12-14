@@ -49,3 +49,9 @@ func TestRequestsListValidateFile(t *testing.T) {
 		t.Error("request still in requests/")
 	}
 }
+
+func TestSenderSkipsRepeatedController(t *testing.T) {
+	if got := (Result{From: "assistant", By: "phone assistant"}).Sender(); got != "phone assistant" {
+		t.Fatalf("got %q", got)
+	}
+}

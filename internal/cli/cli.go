@@ -75,7 +75,7 @@ func init() {
 			run:   cmdConfig},
 		{name: "controller", group: "Upkeep", usage: "[list | add NAME [SCOPE...] | rm NAME | prompt NAME]",
 			short: "limit which sessions a chat may reach",
-			long:  "SCOPE: \"*\" (all), \"my-app-*\" (names), \"project:my-app\", \"!name\" (exclude).\nUse a controller with `fleetdeck connect desktop --as NAME`. prompt prints the setup\nmessage for a chat that can write to GitHub.",
+			long:  "SCOPE: \"*\" (all), \"web-*\" (names), \"project:web\", \"!name\" (exclude).\nUse a controller with `fleetdeck connect desktop --as NAME`. prompt prints the setup\nmessage for a chat that can write to GitHub.",
 			run:   cmdController},
 		{name: "daemon", group: "Upkeep", usage: "[start | stop | restart | log]",
 			short: "the background helper (`up` and `init` start it)",

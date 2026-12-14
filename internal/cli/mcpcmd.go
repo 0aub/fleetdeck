@@ -69,7 +69,7 @@ func followUpdates(client func() string) func() {
 
 func mcpServer(from, as string) *mcp.Server {
 	session := map[string]string{"session": "the session's name (from fleet_board)"}
-	sender := "your role in a few words, e.g. \"my-app architect\" or \"animate architect\"; shown to the session and the user"
+	sender := "your role in a few words, e.g. \"lead architect\" or \"release manager\"; shown to the session and the user"
 	withSender := func(m map[string]string) map[string]string {
 		out := map[string]string{"from?": sender}
 		for k, v := range m {
@@ -84,7 +84,7 @@ func mcpServer(from, as string) *mcp.Server {
 		Instructions: "fleetdeck shows the user's Claude Code sessions on all their machines and lets you steer them. " +
 			"Start with fleet_board. Sessions marked waiting are asking the user something: tell the user, or answer if you know what the user wants. " +
 			"Messages you send reach the session marked as coming from you, never as the user's approval. " +
-			"In every action, set from to your role in a few words (for example \"my-app architect\"), so the session and the user know who asked. " +
+			"In every action, set from to your role in a few words (for example \"lead architect\"), so the session and the user know who asked. " +
 			"Actions on another machine are carried out on that machine's next sync, within about a minute; check them with fleet_requests.",
 		Tools: []mcp.Tool{
 			{Name: "fleet_board", Description: "Every session you can reach: machine, project, state (working, waiting, idle, stopped, offline) and the start of its latest reply. Waiting sessions come first.",

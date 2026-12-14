@@ -285,7 +285,7 @@ func Discover(claudeDir string, since time.Time) ([]Session, error) {
 }
 
 // relayPrompts start the one-shot runs that deliver messages (fleetdeck's
-// and the my-app bridge's). They are tools, not sessions to show.
+// and similar tools'). They are tools, not sessions to show.
 var relayPrompts = []string{"You are a message relay"}
 
 // OneShot reports whether this conversation was a non-interactive run

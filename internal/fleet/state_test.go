@@ -34,9 +34,9 @@ func TestInfer(t *testing.T) {
 
 func TestColorForIsStable(t *testing.T) {
 	colors := map[string]string{}
-	a, newA := ColorFor(colors, "my-app")
+	a, newA := ColorFor(colors, "web")
 	b, _ := ColorFor(colors, "grc")
-	a2, newA2 := ColorFor(colors, "my-app")
+	a2, newA2 := ColorFor(colors, "web")
 	if !newA || newA2 {
 		t.Fatal("first sight should assign, second should not")
 	}

@@ -178,8 +178,8 @@ func who(by, from string) string {
 	switch {
 	case by == "":
 		return from
-	case strings.HasPrefix(from, "fleetdeck@"):
-		return by
+	case strings.HasPrefix(from, "fleetdeck@"), strings.Contains(strings.ToLower(by), strings.ToLower(from)):
+		return by // "phone assistant" sent as controller "assistant" reads fine alone
 	default:
 		return by + " as " + from
 	}

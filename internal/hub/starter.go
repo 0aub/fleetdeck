@@ -44,8 +44,8 @@ repository. Machines running fleetdeck sync with it every minute.
 ## 1. Know your name and scope
 
 Find your name in controllers.json on the main branch. Its "scope" lists the
-sessions you may reach: "*" means all; "my-app-*" means names starting with
-"my-app-"; a leading "!" excludes ("!animate"). Never send requests
+sessions you may reach: "*" means all; "web-*" means names starting with
+"web-"; a leading "!" excludes ("!web-legacy"). Never send requests
 outside your scope; they are refused.
 
 ## 2. Read the board
