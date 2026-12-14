@@ -32,6 +32,11 @@ func cmdInit(args []string) error {
 	}
 
 	step(1, "This machine")
+	if genericHostname(cfg.Machine) {
+		if u := userName(); u != "" {
+			cfg.Machine = u
+		}
+	}
 	for {
 		name := strings.ToLower(ask(in, "Name on the board", cfg.Machine))
 		if err := fleet.CheckName(name); err != nil {
@@ -66,12 +71,14 @@ func cmdInit(args []string) error {
 		fmt.Printf("    connected to %s\n", ui.Bold(cfg.Hub))
 	} else {
 		_, haveGh := exec.LookPath("gh")
-		hint := "OWNER/fleet-hub"
-		if who := ghUser(); who != "" {
+		hint := ""
+		if who := guessGitHubUser(); who != "" {
 			hint = who + "/fleet-hub"
+		} else {
+			fmt.Println(ui.Dim("    as OWNER/REPO, for example your-github-name/fleet-hub"))
 		}
-		repo := ask(in, "Hub repo, or Enter to skip", hint)
-		if repo != "" && repo != "skip" {
+		repo := ask(in, "Hub repo (- to skip)", hint)
+		if repo != "" && repo != "-" && repo != "skip" {
 			create := haveGh == nil && isOwnerRepo(repo) && !repoExists(repo) &&
 				yes(in, "Create "+repo+" as a private repo with gh", true)
 			if err := hubConnect(repo, create); err != nil {
@@ -89,37 +96,58 @@ func cmdInit(args []string) error {
 	}
 	var candidates []fleet.Entry
 	for _, e := range st.entries {
-		if !e.Managed {
+		if !e.Managed && e.State != fleet.Offline {
 			candidates = append(candidates, e)
 		}
+	}
+	const maxList = 15
+	if len(candidates) > maxList {
+		candidates = candidates[:maxList]
 	}
 	if len(candidates) == 0 {
 		fmt.Println(ui.Dim("    no recent sessions found; adopt one later: fleetdeck adopt SESSION"))
 	} else {
-		fmt.Println(ui.Dim("    managed sessions get a name, reopen after a crash, and can be steered by your chats"))
-		fmt.Println(ui.Dim("    type a name to manage one, y to use the suggested name, or Enter to skip"))
-		for _, e := range candidates {
-			fmt.Printf("    %s %s %s\n", ui.Fg(ui.Hex(e.Color), ui.BarGlyph), ui.Truncate(e.Title, 50), ui.Dim("· "+e.Project+" · "+ago(e.LastActivity, st.now)))
-			suggested := st.reg.SuggestName(e.Title, e.Project)
-			name := ask(in, "  name "+ui.Dim("(y = "+suggested+")"), "")
-			switch strings.ToLower(name) {
-			case "", "-", "n", "no":
-				continue
-			case "y", "yes":
-				name = suggested
+		fmt.Println(ui.Dim("    managed sessions keep a name, reopen after a crash, and can be steered by your chats"))
+		var def []string
+		names := map[int]string{}
+		for i, e := range candidates {
+			names[i] = st.reg.SuggestName(e.Title, e.Project)
+			mark := ""
+			if e.Renamed {
+				mark = ui.Fg(ui.Green, " · named by you")
+				def = append(def, fmt.Sprint(i+1))
 			}
-			if err := fleet.CheckName(name); err != nil {
-				fmt.Println(ui.Fg(ui.Yellow, "      "+err.Error()+"; skipped"))
-				continue
+			fmt.Printf("    %s %s %s%s\n", ui.Dim(fmt.Sprintf("%2d", i+1)), ui.Fg(ui.Hex(e.Color), ui.BarGlyph),
+				ui.Pad(ui.Truncate(names[i], 32), 32), ui.Dim(" "+e.Project+" · "+ago(e.LastActivity, st.now))+mark)
+		}
+		defText := "none"
+		if len(def) > 0 {
+			defText = strings.Join(def, " ")
+		}
+		var picks []int
+		for {
+			answer := strings.ToLower(ask(in, "Which to manage? numbers, all, or none", defText))
+			var err error
+			picks, err = parsePicks(answer, len(candidates))
+			if err == nil {
+				break
 			}
+			fmt.Println(ui.Fg(ui.Yellow, "    "+err.Error()))
+		}
+		for _, i := range picks {
+			e := candidates[i]
+			name := st.reg.SuggestName(e.Title, e.Project)
 			if err := st.reg.Add(fleet.Managed{Name: name, ID: e.ID, Cwd: e.Cwd}); err != nil {
-				fmt.Println(ui.Fg(ui.Yellow, "      "+err.Error()+"; skipped"))
+				fmt.Println(ui.Fg(ui.Yellow, "      "+name+": "+err.Error()))
 				continue
 			}
 			fmt.Printf("      %s %s\n", ui.Fg(ui.Green, "✓"), name)
 		}
 		if err := st.reg.Save(); err != nil {
 			return err
+		}
+		if len(picks) > 0 {
+			fmt.Println(ui.Dim("    rename one later: fleetdeck rm NAME, then fleetdeck adopt SESSION --name NEW"))
 		}
 	}
 
@@ -224,4 +252,96 @@ func ghUser() string {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// parsePicks reads "1 3 5", "1,3", "all" or "none" into zero-based indexes.
+func parsePicks(answer string, n int) ([]int, error) {
+	switch answer {
+	case "none", "-", "n", "no":
+		return nil, nil
+	case "all", "a":
+		all := make([]int, n)
+		for i := range all {
+			all[i] = i
+		}
+		return all, nil
+	}
+	seen := map[int]bool{}
+	var out []int
+	for _, f := range strings.FieldsFunc(answer, func(r rune) bool { return r == ' ' || r == ',' }) {
+		var k int
+		if _, err := fmt.Sscanf(f, "%d", &k); err != nil || fmt.Sprint(k) != f || k < 1 || k > n {
+			return nil, fmt.Errorf("type numbers from 1 to %d, all, or none", n)
+		}
+		if !seen[k-1] {
+			seen[k-1] = true
+			out = append(out, k-1)
+		}
+	}
+	return out, nil
+}
+
+// guessGitHubUser finds the GitHub user name without asking: from the
+// GitHub CLI, git settings, a noreply email, or a repo's remote.
+func guessGitHubUser() string {
+	if u := ghUser(); u != "" {
+		return u
+	}
+	git := func(args ...string) string {
+		out, err := exec.Command("git", args...).Output()
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if u := git("config", "--global", "github.user"); u != "" {
+		return u
+	}
+	if email := git("config", "--global", "user.email"); strings.HasSuffix(email, "@users.noreply.github.com") {
+		u := strings.TrimSuffix(email, "@users.noreply.github.com")
+		if i := strings.IndexByte(u, '+'); i >= 0 {
+			u = u[i+1:]
+		}
+		return u
+	}
+	if u := githubOwner(git("remote", "get-url", "origin")); u != "" {
+		return u
+	}
+	return ""
+}
+
+// githubOwner returns the owner in a github.com remote URL.
+func githubOwner(url string) string {
+	for _, prefix := range []string{"https://github.com/", "git@github.com:", "ssh://git@github.com/"} {
+		if rest, ok := strings.CutPrefix(url, prefix); ok {
+			owner, _, _ := strings.Cut(rest, "/")
+			return owner
+		}
+	}
+	return ""
+}
+
+// genericHostname reports names that say nothing about the machine.
+func genericHostname(h string) bool {
+	h = strings.ToLower(h)
+	switch h {
+	case "", "localhost", "ubuntu", "debian", "fedora", "linux", "this-machine", "computer", "pc":
+		return true
+	}
+	for _, p := range []string{"desktop-", "laptop-", "win-", "ip-", "macbook", "mac-"} {
+		if strings.HasPrefix(h, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// userName is the login name, cleaned into a board name, or "".
+func userName() string {
+	for _, k := range []string{"USER", "USERNAME", "LOGNAME"} {
+		if v := strings.ToLower(strings.TrimSpace(os.Getenv(k))); v != "" && fleet.CheckName(v) == nil && v != "root" {
+			return v
+		}
+	}
+	return ""
 }
