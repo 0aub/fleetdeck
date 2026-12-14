@@ -30,6 +30,7 @@ const (
 	modeList tuiMode = iota
 	modeDetail
 	modeMessage
+	modeActivity
 )
 
 type tuiRow struct {
@@ -228,6 +229,20 @@ func (t *tui) key(k ui.Key) bool {
 			t.input = append(t.input, k.Rune)
 		}
 		return false
+	case modeActivity:
+		switch {
+		case k.Name == "tab" || k.Name == "esc" || k.Rune == 'q':
+			t.mode, t.scroll = modeList, 0
+		case k.Name == "up":
+			t.scroll = max(0, t.scroll-1)
+		case k.Name == "down":
+			t.scroll++
+		case k.Name == "pgup":
+			t.scroll = max(0, t.scroll-10)
+		case k.Name == "pgdown":
+			t.scroll += 10
+		}
+		return false
 	case modeDetail:
 		switch {
 		case k.Name == "esc" || k.Name == "left" || k.Rune == 'q':
@@ -261,6 +276,9 @@ func (t *tui) key(k ui.Key) bool {
 			return false
 		case k.Name == "pgdown":
 			t.moveSel(10)
+			return false
+		case k.Name == "tab":
+			t.mode, t.scroll = modeActivity, 0
 			return false
 		case k.Name == "enter" || k.Name == "right":
 			if _, ok := t.selected(); ok {
@@ -382,7 +400,10 @@ func (t *tui) draw(out io.Writer) {
 	add(ui.Fg(ui.Faint, strings.Repeat("─", w-1)))
 
 	footer := t.footer(w)
-	activity := t.activity(w, 4)
+	var activity []string
+	if t.mode != modeActivity {
+		activity = t.activity(w, max(3, h/4))
+	}
 	body := h - len(lines) - len(footer) - len(activity) - 1
 	if body < 3 {
 		activity, body = nil, h-len(lines)-len(footer)-1
@@ -390,6 +411,8 @@ func (t *tui) draw(out io.Writer) {
 
 	if t.mode == modeDetail {
 		lines = append(lines, t.detail(w, body)...)
+	} else if t.mode == modeActivity {
+		lines = append(lines, t.activityView(w, body)...)
 	} else {
 		lines = append(lines, t.list(w, body)...)
 	}
@@ -425,12 +448,14 @@ func (t *tui) list(w, height int) []string {
 		}
 	}
 	var out []string
+	last := t.top - 1
 	for i := t.top; i < len(t.rows) && len(out) < height; i++ {
+		last = i
 		r := t.rows[i]
 		if r.header != "" {
 			if len(out) > 0 {
-				if len(out) == height-1 {
-					break
+				if len(out) >= height-2 {
+					break // no room for the title and a session under it
 				}
 				out = append(out, "")
 			}
@@ -462,7 +487,23 @@ func (t *tui) list(w, height int) []string {
 		}
 		out = append(out, cols+ui.Truncate(detail, max(0, rest)))
 	}
+	if hidden := countSessions(t.rows[min(len(t.rows), last+1):]); hidden > 0 && len(out) > 0 {
+		for len(out) < height {
+			out = append(out, "")
+		}
+		out[len(out)-1] = ui.Dim(fmt.Sprintf("  ↓ %d more %s", hidden, plural(hidden, "session", "sessions")))
+	}
 	return out
+}
+
+func countSessions(rows []tuiRow) int {
+	n := 0
+	for _, r := range rows {
+		if r.header == "" {
+			n++
+		}
+	}
+	return n
 }
 
 func stateRGB(s fleet.State) ui.RGB { return s.Color() }
@@ -522,27 +563,85 @@ func wrapKeep(s string, width int) []string {
 	return out
 }
 
-func (t *tui) activity(w, n int) []string {
+// activity is the panel under the sessions: the newest requests, at most
+// maxLines lines.
+func (t *tui) activity(w, maxLines int) []string {
 	if len(t.results) == 0 {
 		return nil
 	}
-	out := []string{ui.Fg(ui.Faint, strings.Repeat("─", w-1)), "  " + ui.Dim("ACTIVITY")}
-	now := time.Now()
-	for i, r := range t.results {
-		if i == n {
+	out := []string{ui.Fg(ui.Faint, strings.Repeat("─", w-1)), "  " + ui.Dim("ACTIVITY") + ui.Fg(ui.Faint, "  tab: all of it")}
+	used := 0
+	for _, r := range t.results {
+		lines := activityLines(r, t.st.cfg.Machine, w, 2)
+		if used+len(lines) > maxLines {
 			break
 		}
-		mark := ui.Fg(ui.Green, "✓")
-		if r.Result != hub.Delivered {
-			mark = ui.Fg(ui.Red, "✗")
-		}
-		line := fmt.Sprintf("  %s %s %s %s %s %s", mark, ui.Dim(ui.Pad(age(r.At, now), 4)), r.Sender(), ui.Dim("→"), r.Session, ui.Dim(r.Action))
-		if r.Detail != "" && r.Result != hub.Delivered {
-			line += ui.Dim(" · " + r.Detail)
-		}
-		out = append(out, ui.Truncate(line, w-1))
+		out = append(out, lines...)
+		used += len(lines)
 	}
 	return out
+}
+
+// activityLines draws one request: a heading line with time, sender,
+// session and action, then the message and any error wrapped under it,
+// aligned with the sender. textLines limits the message (0 = all of it).
+func activityLines(r hub.Result, here string, w, textLines int) []string {
+	const indent = 9 // "  ✓ 12m  "
+	pad := strings.Repeat(" ", indent)
+	width := max(20, w-1-indent)
+	mark := ui.Fg(ui.Green, "✓")
+	if r.Result != hub.Delivered {
+		mark = ui.Fg(ui.Red, "✗")
+	}
+	head := r.Sender() + " → " + r.Session + " · " + r.Action
+	if r.Machine != "" && r.Machine != here {
+		head += " on " + r.Machine
+	}
+	var out []string
+	for i, l := range wrap(head, width) {
+		if i == 0 {
+			out = append(out, "  "+mark+" "+ui.Dim(ui.Pad(age(r.At, time.Now()), 4))+" "+l)
+		} else {
+			out = append(out, pad+l)
+		}
+	}
+	if r.Text != "" {
+		text := strings.Join(strings.Fields(r.Text), " ")
+		lines := wrap(text, width)
+		if textLines > 0 && len(lines) > textLines {
+			lines = lines[:textLines]
+			last := []rune(lines[textLines-1])
+			if len(last) > width-1 {
+				last = last[:width-1]
+			}
+			lines[textLines-1] = string(last) + "…"
+		}
+		for _, l := range lines {
+			out = append(out, pad+ui.Dim(l))
+		}
+	}
+	if r.Result != hub.Delivered && r.Detail != "" {
+		for _, l := range wrap(r.Detail, width) {
+			out = append(out, pad+ui.Fg(ui.Red, l))
+		}
+	}
+	return out
+}
+
+// activityView is the whole list of requests, every message in full.
+func (t *tui) activityView(w, height int) []string {
+	if len(t.results) == 0 {
+		return []string{"", ui.Dim("   No requests yet.")}
+	}
+	var all []string
+	for _, r := range t.results {
+		all = append(all, activityLines(r, t.st.cfg.Machine, w, 0)...)
+		all = append(all, "")
+	}
+	if t.scroll > max(0, len(all)-height) {
+		t.scroll = max(0, len(all)-height)
+	}
+	return all[t.scroll:min(len(all), t.scroll+height)]
 }
 
 func (t *tui) footer(w int) []string {
@@ -568,10 +667,22 @@ func (t *tui) footer(w int) []string {
 		}
 	}
 	var keys string
-	if t.mode == modeDetail {
+	switch t.mode {
+	case modeDetail:
 		keys = " ↑↓ scroll · m message · n nudge · r restart · s stop/start · esc back"
-	} else {
-		keys = " ↑↓ move · enter open · m message · n nudge · r restart · s stop/start · y sync · d dashboard · q quit"
+	case modeActivity:
+		keys = " ↑↓ scroll · tab or esc back"
+	default:
+		keys = " ↑↓ move · enter open · tab activity · m message · n nudge · r restart · s stop/start · y sync · d dashboard · q quit"
+	}
+	if ui.VisibleWidth(keys) > w-1 {
+		short := map[tuiMode]string{
+			modeList:   " ↑↓ move · enter open · tab activity · m msg · n nudge · r restart · s stop · q quit",
+			modeDetail: " ↑↓ scroll · m msg · n nudge · r restart · s stop · esc back",
+		}[t.mode]
+		if short != "" {
+			keys = short
+		}
 	}
 	return []string{rule, ui.Truncate(status, w-1), ui.Dim(ui.Truncate(keys, w-1))}
 }
