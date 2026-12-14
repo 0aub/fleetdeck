@@ -12,9 +12,12 @@ import (
 // cmdConnect gives a Claude app the fleet tools by adding fleetdeck's MCP
 // server to its settings.
 func cmdConnect(args []string) error {
-	rest, opts, err := flags(args)
+	rest, opts, err := flags(args, "print")
 	if err != nil {
 		return err
+	}
+	if opts["print"] != "" {
+		return mcpConfig(opts["as"]) // the settings to add by hand
 	}
 	app := "desktop"
 	if len(rest) > 0 {
@@ -35,7 +38,7 @@ func cmdConnect(args []string) error {
 		fmt.Printf("  %s added fleetdeck to Claude Code · new sessions get the fleet tools\n", ui.Fg(ui.Green, "✓"))
 		return nil
 	}
-	return usagef("usage: fleetdeck connect [desktop | claude-code] [--as CONTROLLER]")
+	return usagef("usage: fleetdeck connect [desktop | claude-code] [--as CONTROLLER] [--print]")
 }
 
 func connectDesktop(as string) error {

@@ -17,7 +17,7 @@ var Palette = []string{
 	"#8B5CF6", // violet
 }
 
-// NamedColors lets users pick a color by name with "fleetdeck color".
+// NamedColors lets users pick a color by name with "fleetdeck config color".
 var NamedColors = map[string]string{
 	"blue": "#3B82F6", "amber": "#F59E0B", "purple": "#A855F7", "teal": "#14B8A6",
 	"pink": "#EC4899", "lime": "#84CC16", "orange": "#F97316", "cyan": "#06B6D4",

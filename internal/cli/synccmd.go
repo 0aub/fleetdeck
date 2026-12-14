@@ -1,27 +1,12 @@
 package cli
 
 import (
-	"os"
 	"time"
 
 	"github.com/0aub/fleetdeck/internal/config"
 	"github.com/0aub/fleetdeck/internal/fleet"
 	"github.com/0aub/fleetdeck/internal/syncer"
-	"github.com/0aub/fleetdeck/internal/ui"
 )
-
-// cmdWatch opens the same screen as `fleetdeck` alone. Without a terminal
-// (piped, in a script) it prints the board once.
-func cmdWatch(args []string) error {
-	_, opts, err := flags(args, "local")
-	if err != nil {
-		return err
-	}
-	if !ui.IsTerminal(os.Stdout) || !ui.IsTerminal(os.Stdin) {
-		return statusView(os.Stdout, opts["local"] != "", ui.Width())
-	}
-	return cmdTUI()
-}
 
 // quietSync runs one sync round without printing, for watch.
 func quietSync() string {

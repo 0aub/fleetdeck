@@ -33,8 +33,11 @@ func cmdConfig(args []string) error {
 		fmt.Printf("  %s%s\n", label("file"), ui.Dim(config.Path()))
 		return nil
 	}
+	if len(args) > 0 && args[0] == "color" {
+		return cmdColor(args[1:])
+	}
 	if len(args) != 2 {
-		return usagef(`usage: fleetdeck config [machine NAME | sharing full|status | recent-days N | launch tabs|background | claude-args "FLAGS" | claude PATH | claude-update on|off]`)
+		return usagef(`usage: fleetdeck config [machine NAME | sharing full|status | recent-days N | launch tabs|background | claude-args "FLAGS" | claude PATH | claude-update on|off | color PROJECT COLOR]`)
 	}
 	key, val := args[0], strings.TrimSpace(args[1])
 	switch key {

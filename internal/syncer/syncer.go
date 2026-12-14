@@ -1,6 +1,6 @@
 // Package syncer runs one sync round between this machine and the hub:
 // publish this machine's sessions, read every other machine's, and rebuild
-// the shared board. The daemon runs rounds in a loop; `fleetdeck sync` runs
+// the shared board. The daemon runs rounds in a loop; the app runs
 // one.
 package syncer
 

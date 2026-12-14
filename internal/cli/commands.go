@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/0aub/fleetdeck/internal/config"
@@ -87,38 +86,12 @@ func statusView(w io.Writer, local bool, width int) error {
 	if fleetWide {
 		switch {
 		case cache.Fetched.IsZero():
-			fmt.Fprintln(w, ui.Fg(ui.Faint, "  other machines appear after the first sync · fleetdeck sync"))
+			fmt.Fprintln(w, ui.Fg(ui.Faint, "  other machines appear within a minute, once the daemon syncs"))
 		case st.now.Sub(cache.Fetched) > 10*time.Minute:
-			fmt.Fprintln(w, ui.Fg(ui.Faint, "  other machines as of "+ago(cache.Fetched, st.now)+" · fleetdeck sync"))
+			fmt.Fprintln(w, ui.Fg(ui.Faint, "  other machines as of "+ago(cache.Fetched, st.now)+" · is the daemon running? fleetdeck doctor"))
 		}
 	}
 	return nil
-}
-
-func cmdList(args []string) error {
-	_, opts, err := flags(args, "json")
-	if err != nil {
-		return err
-	}
-	st, err := loadState()
-	if err != nil {
-		return err
-	}
-	if opts["json"] != "" {
-		return printJSON(st.entries)
-	}
-	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tPROJECT\tSTATE\tMANAGED\tLAST\tID")
-	for _, g := range fleet.Groups(st.entries) {
-		for _, e := range g.Entries {
-			m := "no"
-			if e.Managed {
-				m = "yes"
-			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", e.Name, e.Project, e.State, m, age(e.LastActivity, st.now), e.ID)
-		}
-	}
-	return tw.Flush()
 }
 
 func cmdAdopt(args []string) error {
@@ -135,7 +108,7 @@ func cmdAdopt(args []string) error {
 	}
 	e, ok := fleet.Find(st.entries, pos[0])
 	if !ok {
-		return fmt.Errorf("no session %q on this machine (see `fleetdeck list`)", pos[0])
+		return fmt.Errorf("no session %q on this machine (see `fleetdeck status`)", pos[0])
 	}
 	if e.Managed {
 		return fmt.Errorf("%s is already managed", e.Name)
@@ -184,29 +157,9 @@ func cmdRemove(args []string) error {
 	return nil
 }
 
-func cmdSet(args []string) error {
-	if len(args) != 3 || args[1] != "project" {
-		return usagef("usage: fleetdeck set NAME project PROJECT")
-	}
-	reg, err := fleet.LoadRegistry()
-	if err != nil {
-		return err
-	}
-	m, ok := reg.ByName(args[0])
-	if !ok {
-		return fmt.Errorf("no managed session named %q (adopt it first)", args[0])
-	}
-	m.Project = strings.TrimSpace(args[2])
-	if err := reg.Save(); err != nil {
-		return err
-	}
-	fmt.Printf("  %s %s is now under project %s\n", ui.Fg(ui.Green, "✓"), m.Name, ui.Bold(m.Project))
-	return nil
-}
-
 func cmdColor(args []string) error {
 	if len(args) != 2 {
-		return usagef("usage: fleetdeck color PROJECT COLOR   (e.g. blue, or #3B82F6)")
+		return usagef("usage: fleetdeck config color PROJECT COLOR   (e.g. blue, or #3B82F6)")
 	}
 	hex, ok := fleet.NamedColors[strings.ToLower(args[1])]
 	if !ok {

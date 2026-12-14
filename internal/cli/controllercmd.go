@@ -180,7 +180,7 @@ func showPrompt(cfg config.Config, name string, scope []string) {
 	}
 	fmt.Println(ui.Dim("  The chat needs a GitHub tool that can create files in " + cfg.Hub + "."))
 	fmt.Println(ui.Dim("  Claude's built-in GitHub connector only reads: with it the chat sees the board but can't steer."))
-	fmt.Println(ui.Dim("  For the Claude desktop app or Claude Code, use instead: fleetdeck mcp config --as " + name))
+	fmt.Println(ui.Dim("  For the Claude desktop app or Claude Code, use instead: fleetdeck connect desktop --as " + name))
 }
 
 func wrap(s string, width int) []string {

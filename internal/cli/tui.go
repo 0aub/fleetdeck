@@ -64,7 +64,7 @@ func cmdTUI() error {
 	out := os.Stdout
 	bytes, restoreKeys, ok := ui.Keys(os.Stdin)
 	if !ok {
-		return cmdHome()
+		return cmdStatus(nil)
 	}
 	defer restoreKeys()
 	fmt.Fprint(out, "\x1b[?1049h\x1b[?25l")
@@ -286,10 +286,6 @@ func (t *tui) key(k ui.Key) bool {
 				t.mode, t.scroll = modeDetail, 0
 			}
 			return false
-		case k.Rune == 'd':
-			launch.OpenTab(t.st.cfg, "dashboard", "", []string{launch.Self(), "dashboard"})
-			t.setStatus("opening the dashboard in a new tab")
-			return false
 		case k.Rune == 'y':
 			if !t.busy {
 				t.busy = true
@@ -305,6 +301,8 @@ func (t *tui) key(k ui.Key) bool {
 		if _, ok := t.selected(); ok {
 			t.mode, t.input = modeMessage, nil
 		}
+	case 'a':
+		t.adopt()
 	case 'n':
 		t.act(hub.ActNudge, "")
 	case 'r':
@@ -701,11 +699,11 @@ func (t *tui) footer(w int) []string {
 	case modeActivity:
 		keys = " ↑↓ scroll · tab or esc back"
 	default:
-		keys = " ↑↓ move · enter open · tab activity · m message · n nudge · r restart · s stop/start · y sync · d dashboard · q quit"
+		keys = " ↑↓ move · enter open · tab activity · m message · n nudge · r restart · s stop/start · a adopt · q quit"
 	}
 	if ui.VisibleWidth(keys) > w-1 {
 		short := map[tuiMode]string{
-			modeList:   " ↑↓ move · enter open · tab activity · m msg · n nudge · r restart · s stop · q quit",
+			modeList:   " ↑↓ move · enter open · tab activity · m msg · n nudge · r restart · s stop · a adopt · q quit",
 			modeDetail: " ↑↓ scroll · m msg · n nudge · r restart · s stop · esc back",
 		}[t.mode]
 		if short != "" {
@@ -728,4 +726,31 @@ func drawFull(w io.Writer, lines []string) {
 	}
 	b.WriteString("\x1b[J")
 	io.WriteString(w, b.String())
+}
+
+// adopt manages the selected session under its suggested name.
+func (t *tui) adopt() {
+	e, ok := t.selected()
+	switch {
+	case !ok:
+		return
+	case e.Managed:
+		t.setStatus(e.Name + " is already managed")
+		return
+	case e.Machine != t.st.cfg.Machine:
+		t.setStatus("✗ adopt it on " + e.Machine)
+		return
+	}
+	name := t.st.reg.SuggestName(e.Title, e.Project)
+	if err := t.st.reg.Add(fleet.Managed{Name: name, ID: e.ID, Cwd: e.Cwd}); err != nil {
+		t.setStatus("✗ " + err.Error())
+		return
+	}
+	if err := t.st.reg.Save(); err != nil {
+		t.setStatus("✗ " + err.Error())
+		return
+	}
+	t.sel = entryKey(fleet.Entry{Machine: e.Machine, ID: e.ID})
+	t.setStatus("✓ " + name + " is managed now: it reopens after a crash")
+	t.load()
 }

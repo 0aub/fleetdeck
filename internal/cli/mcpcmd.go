@@ -25,12 +25,9 @@ import (
 // session. With --as NAME it acts as that controller and only reaches the
 // sessions in its scope.
 func cmdMCP(args []string) error {
-	pos, opts, err := flags(args)
+	_, opts, err := flags(args)
 	if err != nil {
 		return err
-	}
-	if len(pos) > 0 && pos[0] == "config" {
-		return mcpConfig(opts["as"])
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -378,7 +375,7 @@ func mcpConfig(as string) error {
 	fmt.Println()
 	if as == "" {
 		fmt.Println(ui.Dim("  Without --as, the chat acts as you and can reach every session. To limit it, add a controller"))
-		fmt.Println(ui.Dim("  (fleetdeck controller add NAME SCOPE) and run: fleetdeck mcp config --as NAME"))
+		fmt.Println(ui.Dim("  (fleetdeck controller add NAME SCOPE) and run: fleetdeck connect --print --as NAME"))
 	}
 	return nil
 }

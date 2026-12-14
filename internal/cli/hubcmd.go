@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -50,7 +49,7 @@ func hubInfo() error {
 	fmt.Printf("  %s%s\n", label("this machine"), cfg.Machine)
 	fmt.Printf("  %s%s\n", label("sharing"), cfg.Sharing)
 	if c.Fetched.IsZero() {
-		fmt.Printf("  %s%s\n", label("last sync"), ui.Dim("never (run fleetdeck sync)"))
+		fmt.Printf("  %s%s\n", label("last sync"), ui.Dim("never (fleetdeck daemon start)"))
 		return nil
 	}
 	fmt.Printf("  %s%s\n", label("last sync"), ago(c.Fetched, time.Now()))
@@ -103,27 +102,6 @@ func hubConnect(repo string, create bool) error {
 	}
 	sp.Done(true, "connected to "+repo)
 	return runSync(&cfg)
-}
-
-func cmdSync(args []string) error {
-	_, opts, err := flags(args, "loop")
-	if err != nil {
-		return err
-	}
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-	if opts["loop"] == "" {
-		return runSync(&cfg)
-	}
-	fmt.Println(ui.Dim("  syncing every minute; Ctrl+C to stop"))
-	for {
-		if err := runSync(&cfg); err != nil {
-			fmt.Fprintln(os.Stderr, "  "+ui.Fg(ui.Red, "sync failed: ")+err.Error())
-		}
-		time.Sleep(time.Minute)
-	}
 }
 
 func runSync(cfg *config.Config) error {

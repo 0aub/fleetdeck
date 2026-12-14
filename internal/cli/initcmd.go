@@ -182,7 +182,7 @@ func cmdInit(args []string) error {
 
 	fmt.Println()
 	fmt.Println("  " + ui.Gradient("You're set.", ui.AccentA, ui.AccentB) + " Next:")
-	fmt.Println("    fleetdeck watch      keep the board open")
+	fmt.Println("    fleetdeck            open the app")
 	fmt.Println("    fleetdeck up         open your managed sessions")
 	fmt.Println("    fleetdeck help       everything else")
 	return nil
