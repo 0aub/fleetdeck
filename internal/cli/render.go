@@ -128,7 +128,7 @@ func detailOf(e fleet.Entry) string {
 		if text == "" {
 			return t
 		}
-		return t + " · " + text
+		return text + " · " + t // the reply first: the column is often cut short
 	}
 	return text
 }
