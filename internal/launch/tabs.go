@@ -122,16 +122,30 @@ func findWindowsExe(name string) string {
 	if p, err := exec.LookPath(name); err == nil {
 		return p
 	}
-	patterns := []string{
-		"/mnt/*/Windows/System32/" + name,
-		"/mnt/*/Users/*/AppData/Local/Microsoft/WindowsApps/" + name,
-	}
-	for _, pat := range patterns {
-		if m, _ := filepath.Glob(pat); len(m) > 0 {
-			return m[0]
+	// Windows drives are mounted as /mnt/<letter>. Look files up by path
+	// rather than by globbing: the drive is case-insensitive, globs are not.
+	drives, _ := os.ReadDir("/mnt")
+	for _, d := range drives {
+		if len(d.Name()) != 1 {
+			continue
+		}
+		root := "/mnt/" + d.Name()
+		if p := root + "/Windows/System32/" + name; isFile(p) {
+			return p
+		}
+		users, _ := os.ReadDir(root + "/Users")
+		for _, u := range users {
+			if p := root + "/Users/" + u.Name() + "/AppData/Local/Microsoft/WindowsApps/" + name; isFile(p) {
+				return p
+			}
 		}
 	}
 	return ""
+}
+
+func isFile(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
 }
 
 // IsWSL reports whether this Linux runs inside Windows.
