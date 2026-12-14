@@ -186,7 +186,18 @@ func showPrompt(cfg config.Config, name string, scope []string) {
 func wrap(s string, width int) []string {
 	var lines []string
 	line := ""
+	var words []string
 	for _, w := range strings.Fields(s) {
+		// a word longer than a line (a URL, a path) is split
+		for r := []rune(w); ; r = r[width:] {
+			if len(r) <= width {
+				words = append(words, string(r))
+				break
+			}
+			words = append(words, string(r[:width]))
+		}
+	}
+	for _, w := range words {
 		if line != "" && len([]rune(line))+1+len([]rune(w)) > width {
 			lines = append(lines, line)
 			line = w
