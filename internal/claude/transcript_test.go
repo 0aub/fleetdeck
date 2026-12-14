@@ -123,3 +123,33 @@ func TestReadSessionIncremental(t *testing.T) {
 		t.Fatalf("rewrite not noticed: %+v", s)
 	}
 }
+
+func TestCacheSurvivesRuns(t *testing.T) {
+	dir := t.TempDir()
+	lines := strings.SplitAfter(fixture, "\n")
+	path := filepath.Join(dir, "s.jsonl")
+	os.WriteFile(path, []byte(strings.Join(lines[:3], "")), 0o644)
+	ReadSession(path)
+	store := filepath.Join(dir, "cache.json")
+	if err := SaveCache(store, func(p string, b []byte) error { return os.WriteFile(p, b, 0o644) }); err != nil {
+		t.Fatal(err)
+	}
+	// a new run: empty memory, cache from disk, then the rest of the file
+	cacheMu.Lock()
+	cache = map[string]*parsed{}
+	cacheMu.Unlock()
+	LoadCache(store)
+	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString(strings.Join(lines[3:], ""))
+	f.Close()
+	got, _ := ReadSession(path)
+
+	cacheMu.Lock()
+	cache = map[string]*parsed{}
+	cacheMu.Unlock()
+	want, _ := ReadSession(path)
+	if got.Title != want.Title || got.LastReply != want.LastReply || got.FirstPrompt != want.FirstPrompt ||
+		strings.Join(got.Touched, ",") != strings.Join(want.Touched, ",") || got.PendingTool != want.PendingTool {
+		t.Fatalf("resumed parse differs:\n got %+v\nwant %+v", got, want)
+	}
+}

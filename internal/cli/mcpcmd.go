@@ -60,6 +60,7 @@ func followUpdates(client func() string) func() {
 		return nil
 	}
 	return func() {
+		saveScanCache()
 		now, err := os.Stat(self)
 		if err != nil || (now.ModTime().Equal(start.ModTime()) && now.Size() == start.Size()) {
 			return

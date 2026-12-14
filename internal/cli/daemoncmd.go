@@ -89,6 +89,7 @@ func daemonRound(rec *daemon.Recovery) error {
 	if err != nil {
 		return err
 	}
+	defer saveScanCache()
 	for _, line := range rec.Check(cfg, reg, time.Now()) {
 		daemon.Logf("%s", line)
 	}

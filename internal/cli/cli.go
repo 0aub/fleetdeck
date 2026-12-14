@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
+	"github.com/0aub/fleetdeck/internal/claude"
+	"github.com/0aub/fleetdeck/internal/config"
 	"github.com/0aub/fleetdeck/internal/ui"
 )
 
@@ -108,6 +111,8 @@ func Run(args []string) int {
 	if runtime.GOOS == "windows" {
 		removeOldBinary()
 	}
+	claude.LoadCache(scanCachePath())
+	defer saveScanCache()
 	if len(args) == 0 {
 		if ui.IsTerminal(os.Stdin) && ui.IsTerminal(os.Stdout) && os.Getenv("FLEETDECK_PLAIN") == "" {
 			return report(cmdTUI())
@@ -244,4 +249,16 @@ func flags(args []string, bools ...string) (pos []string, opts map[string]string
 		}
 	}
 	return pos, opts, nil
+}
+
+func scanCachePath() string { return filepath.Join(config.Dir(), "scan-cache.json") }
+
+// saveScanCache keeps what this run parsed, so the next one starts fast.
+func saveScanCache() {
+	claude.SaveCache(scanCachePath(), func(p string, b []byte) error {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return err
+		}
+		return config.WriteFileAtomic(p, b, 0o600)
+	})
 }

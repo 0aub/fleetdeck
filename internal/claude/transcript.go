@@ -70,8 +70,9 @@ type parsed struct {
 }
 
 var (
-	cacheMu sync.Mutex
-	cache   = map[string]*parsed{}
+	cacheMu    sync.Mutex
+	cache      = map[string]*parsed{}
+	cacheDirty bool
 )
 
 // ReadSession parses one conversation file. Within one run of fleetdeck it
@@ -120,6 +121,7 @@ func ReadSession(path string) (Session, error) {
 		}
 		cacheMu.Lock()
 		cache[path] = p
+		cacheDirty = true
 		cacheMu.Unlock()
 	}
 
@@ -325,4 +327,66 @@ func Explain(claudeDir string, since time.Time) []Hidden {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
 	return out
+}
+
+// savedParse is one file's parsed state as kept on disk between runs.
+type savedParse struct {
+	Offset    int64           `json:"offset"`
+	Session   Session         `json:"session"`
+	AITitle   string          `json:"ai_title,omitempty"`
+	Summary   string          `json:"summary,omitempty"`
+	OpenTools map[string]bool `json:"open_tools,omitempty"`
+	Touched   map[string]bool `json:"touched,omitempty"`
+}
+
+// LoadCache reads what earlier runs of fleetdeck already parsed, so a new
+// run only parses lines added since. A missing or damaged file is ignored.
+func LoadCache(path string) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var saved map[string]savedParse
+	if json.Unmarshal(b, &saved) != nil {
+		return
+	}
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	for file, v := range saved {
+		if _, have := cache[file]; have {
+			continue
+		}
+		p := &parsed{s: v.Session, aiTitle: v.AITitle, summary: v.Summary, openTools: v.OpenTools, touched: v.Touched, offset: v.Offset}
+		if p.openTools == nil {
+			p.openTools = map[string]bool{}
+		}
+		if p.touched == nil {
+			p.touched = map[string]bool{}
+		}
+		cache[file] = p
+	}
+}
+
+// SaveCache writes the parsed state for the next run, when anything new
+// was parsed. Files that no longer exist are dropped.
+func SaveCache(path string, write func(string, []byte) error) error {
+	cacheMu.Lock()
+	if !cacheDirty {
+		cacheMu.Unlock()
+		return nil
+	}
+	saved := map[string]savedParse{}
+	for file, p := range cache {
+		if _, err := os.Stat(file); err != nil {
+			continue
+		}
+		saved[file] = savedParse{Offset: p.offset, Session: p.s, AITitle: p.aiTitle, Summary: p.summary, OpenTools: p.openTools, Touched: p.touched}
+	}
+	cacheDirty = false
+	cacheMu.Unlock()
+	b, err := json.Marshal(saved)
+	if err != nil {
+		return err
+	}
+	return write(path, b)
 }

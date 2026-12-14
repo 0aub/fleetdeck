@@ -157,6 +157,7 @@ func (t *tui) load() {
 	if _, ok := t.selected(); !ok {
 		t.moveSel(1) // the selection left the board: pick the first session
 	}
+	saveScanCache()
 }
 
 // selected returns the selected session.
