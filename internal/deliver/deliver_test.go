@@ -66,3 +66,23 @@ func TestSendRetriesWithoutPersistenceFlag(t *testing.T) {
 		t.Fatalf("want delivery on the retry, got %v", err)
 	}
 }
+
+func TestToolOutcome(t *testing.T) {
+	ok := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"SendMessage","input":{}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"Message sent"}]}}
+{"type":"result","result":"FAILED: I'm not sure it was sent"}`
+	if sent, _, known := toolOutcome(ok); !sent || !known {
+		t.Fatal("a successful SendMessage must count as sent, whatever the model says")
+	}
+	bad := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"SendMessage","input":{}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":[{"type":"text","text":"no agent named x"}]}]}}`
+	if sent, detail, known := toolOutcome(bad); sent || !known || detail != "no agent named x" {
+		t.Fatalf("error: %v %q %v", sent, detail, known)
+	}
+	if _, _, known := toolOutcome("SENT"); known {
+		t.Fatal("plain text has no tool result")
+	}
+	if finalResult(`{"type":"result","result":"SENT"}`) != "SENT" {
+		t.Fatal("finalResult")
+	}
+}
