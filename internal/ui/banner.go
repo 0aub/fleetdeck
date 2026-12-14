@@ -16,12 +16,38 @@ var bannerArt = []string{
 	`╚═╝     ╚══════╝╚══════╝╚══════╝   ╚═╝   ╚═════╝ ╚══════╝ ╚═════╝╚═╝  ╚═╝`,
 }
 
-// smallArt is used when the terminal is too narrow for the full banner.
-var smallArt = []string{
-	`  __ _         _      _        _   `,
-	` / _| |___ ___| |_ __| |___ __| |__`,
-	`|  _| / -_) -_)  _/ _' / -_) _| / /`,
-	`|_| |_\___\___|\__\__,_\___\__|_\_\`,
+// smallArt is the same name for terminals under 76 columns: block letters
+// drawn from a 5-pixel-high bitmap with half blocks, 45 columns wide.
+var smallArt = halfBlocks([]string{
+	"####.#....####.####.#####.###..####..###.#..#",
+	"#....#....#....#......#...#..#.#....#....#.#.",
+	"###..#....###..###....#...#..#.###..#....##..",
+	"#....#....#....#......#...#..#.#....#....#.#.",
+	"#....####.####.####...#...###..####..###.#..#",
+})
+
+// halfBlocks turns a bitmap ('#' on) into text rows two pixels high.
+func halfBlocks(rows []string) []string {
+	var out []string
+	for y := 0; y < len(rows); y += 2 {
+		var sb strings.Builder
+		for x := range rows[y] {
+			top := rows[y][x] == '#'
+			bottom := y+1 < len(rows) && rows[y+1][x] == '#'
+			switch {
+			case top && bottom:
+				sb.WriteRune('█')
+			case top:
+				sb.WriteRune('▀')
+			case bottom:
+				sb.WriteRune('▄')
+			default:
+				sb.WriteRune(' ')
+			}
+		}
+		out = append(out, sb.String())
+	}
+	return out
 }
 
 // Tagline is the one-line description under the banner.
@@ -76,7 +102,7 @@ func BannerLines(width, visible int) []string {
 // BannerWidth is the number of columns the banner takes at this width.
 func BannerWidth(width int) int {
 	if width < 76 {
-		return len([]rune(smallArt[1]))
+		return len([]rune(smallArt[0]))
 	}
 	return len([]rune(bannerArt[0]))
 }
@@ -95,7 +121,7 @@ func taglineLine(width int, version string) string {
 	bw := BannerWidth(width)
 	left := "  " + Tagline
 	if width < 76 {
-		left = "  " + "see and steer your Claude Code sessions"
+		left = "see and steer your Claude Code sessions"
 	}
 	gap := bw - len([]rune(left)) - len(version)
 	if gap < 2 {

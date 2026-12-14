@@ -15,8 +15,14 @@ func TestBannerLinesPlain(t *testing.T) {
 
 func TestBannerNarrowUsesSmallArt(t *testing.T) {
 	Enabled = false
-	if got := len(BannerLines(60, -1)); got != len(smallArt) {
-		t.Fatalf("narrow terminal: want %d lines, got %d", len(smallArt), got)
+	lines := BannerLines(60, -1)
+	if len(lines) != 3 || len(smallArt) != 3 {
+		t.Fatalf("narrow terminal: want 3 lines, got %d", len(lines))
+	}
+	for _, l := range lines {
+		if n := len([]rune(l)); n > 45 {
+			t.Fatalf("narrow banner is %d columns, want at most 45", n)
+		}
 	}
 }
 
