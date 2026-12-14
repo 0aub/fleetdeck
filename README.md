@@ -85,28 +85,15 @@ fleetdeck connect desktop --as reviewer
 
 ### From your phone
 
-No server, no tunnel, no extra account. Both ways below run through your own
-Claude account and one machine that is on most of the time. That machine
-reaches the sessions on every other machine through the hub, so you set up
-only one. Every other machine just needs `fleetdeck init` with the same hub
-and `fleetdeck autostart on`.
-
-**Claude Duet, or the Code tab of the Claude app: the desk.**
-Every managed session runs with Remote Control under its own name, so these
-apps can already message any of them. `fleetdeck desk` adds one more, named
-`fleetdeck`, that has the fleet tools and answers for all of them:
-
-```sh
-fleetdeck desk
-```
-
+**Claude Duet, or the Code tab of the Claude app:** nothing to set up.
+fleetdeck starts every managed session with Remote Control under its name,
+so these apps list your sessions on every machine and message them by name.
 In Duet, allow access to your Claude Code sessions once (Duet's settings,
-"Change Claude's access"), then ask: "Ask my Claude Code session fleetdeck
-which sessions need me." The first message to each session may ask you to
-allow it. `up` and autostart keep the desk running.
+"Change Claude's access"), then ask: "Which of my Claude Code sessions need
+me?" The first message to each session may ask you to allow it.
 
-**A Claude chat: the link folder.** A chat linked to a computer gets that
-computer's fleetdeck tools on every device. Once, on that machine:
+**A Claude chat with the fleet tools:** link the chat to one machine that is
+on most of the time. Through the hub it reaches every machine.
 
 1. Install the Claude desktop app and sign in with the account the chat is in.
 2. Run `fleetdeck connect desktop`. It asks where to make the link folder
@@ -116,10 +103,8 @@ computer's fleetdeck tools on every device. Once, on that machine:
    link folder.
 5. Ask the chat: "Show my fleetdeck board."
 
-Already connected? `fleetdeck connect link` makes only the folder.
-
-Either way, the machine and (for a chat) the desktop app must be on. Set
-the desktop app to open at sign-in.
+Already connected? `fleetdeck connect link` makes only the folder. The chat
+works from your phone while that machine and the desktop app are on.
 
 ## Commands
 
@@ -127,7 +112,7 @@ Everything the app does also works as a command, for scripts and other
 sessions:
 
 ```
-Setup      init · connect · desk · hub · autostart
+Setup      init · connect · hub · autostart
 Sessions   status · adopt · rm · up · start · stop · restart · send · nudge
 Upkeep     doctor · update · config · controller · daemon · version · help
 ```
