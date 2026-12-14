@@ -1,0 +1,592 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf8"
+
+	"github.com/0aub/fleetdeck/internal/actions"
+	"github.com/0aub/fleetdeck/internal/daemon"
+	"github.com/0aub/fleetdeck/internal/fleet"
+	"github.com/0aub/fleetdeck/internal/hub"
+	"github.com/0aub/fleetdeck/internal/launch"
+	"github.com/0aub/fleetdeck/internal/syncer"
+	"github.com/0aub/fleetdeck/internal/ui"
+)
+
+// The interactive screen: what `fleetdeck` opens in a terminal. Arrow keys
+// move between sessions, Enter opens one, and single keys act on it.
+
+type tuiMode int
+
+const (
+	modeList tuiMode = iota
+	modeDetail
+	modeMessage
+)
+
+type tuiRow struct {
+	header string // a section title, or "" for a session row
+	color  ui.RGB // section color
+	entry  fleet.Entry
+}
+
+type tui struct {
+	st       *state
+	entries  []fleet.Entry
+	rows     []tuiRow
+	results  []hub.Result
+	daemonOn bool
+
+	sel     string // selected session's machine/id, kept across refreshes
+	top     int    // first row shown
+	mode    tuiMode
+	scroll  int // detail view scroll
+	input   []rune
+	status  string
+	statusT time.Time
+	busy    bool
+	done    chan string
+}
+
+func entryKey(e fleet.Entry) string { return e.Machine + "/" + e.ID }
+
+// cmdTUI runs the interactive screen until q or Ctrl+C.
+func cmdTUI() error {
+	out := os.Stdout
+	bytes, restoreKeys, ok := ui.Keys(os.Stdin)
+	if !ok {
+		return cmdHome()
+	}
+	defer restoreKeys()
+	fmt.Fprint(out, "\x1b[?1049h\x1b[?25l")
+	defer fmt.Fprint(out, "\x1b[?25h\x1b[?1049l")
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sig)
+
+	t := &tui{done: make(chan string, 1)}
+	keys := ui.KeyEvents(bytes)
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	t.load()
+	for {
+		t.draw(out)
+		select {
+		case <-sig:
+			return nil
+		case <-tick.C:
+			t.load()
+		case msg := <-t.done:
+			t.busy = false
+			t.setStatus(msg)
+			t.load()
+		case k, open := <-keys:
+			if !open {
+				return nil
+			}
+			if quit := t.key(k); quit {
+				return nil
+			}
+		}
+	}
+}
+
+func (t *tui) setStatus(s string) { t.status, t.statusT = s, time.Now() }
+
+func (t *tui) load() {
+	st, err := loadState()
+	if err != nil {
+		t.setStatus("✗ " + err.Error())
+		return
+	}
+	t.st = st
+	t.entries = st.entries
+	cache := syncer.Cache{}
+	if st.cfg.Hub != "" {
+		cache = syncer.LoadCache()
+		t.entries = syncer.Merge(st.entries, st.cfg.Machine, cache)
+	}
+	_, t.daemonOn = daemon.Running()
+
+	t.rows = nil
+	var waiting []fleet.Entry
+	for _, e := range t.entries {
+		if e.State == fleet.Waiting {
+			waiting = append(waiting, e)
+		}
+	}
+	if len(waiting) > 0 {
+		t.rows = append(t.rows, tuiRow{header: "WAITING FOR YOU", color: ui.Yellow})
+		for _, e := range waiting {
+			t.rows = append(t.rows, tuiRow{entry: e})
+		}
+	}
+	for _, g := range fleet.Groups(t.entries) {
+		var rest []fleet.Entry
+		for _, e := range g.Entries {
+			if e.State != fleet.Waiting {
+				rest = append(rest, e)
+			}
+		}
+		if len(rest) == 0 {
+			continue
+		}
+		t.rows = append(t.rows, tuiRow{header: g.Project, color: ui.Hex(g.Color)})
+		for _, e := range rest {
+			t.rows = append(t.rows, tuiRow{entry: e})
+		}
+	}
+
+	t.results = actions.RecentResults()
+	for _, r := range cache.Remotes {
+		if r.Machine.Name != st.cfg.Machine {
+			t.results = append(t.results, r.Results...)
+		}
+	}
+	sort.Slice(t.results, func(i, j int) bool { return t.results[i].At.After(t.results[j].At) })
+
+	if _, ok := t.selected(); !ok {
+		t.moveSel(1) // the selection left the board: pick the first session
+	}
+}
+
+// selected returns the selected session.
+func (t *tui) selected() (fleet.Entry, bool) {
+	for _, r := range t.rows {
+		if r.header == "" && entryKey(r.entry) == t.sel {
+			return r.entry, true
+		}
+	}
+	return fleet.Entry{}, false
+}
+
+func (t *tui) selIndex() int {
+	for i, r := range t.rows {
+		if r.header == "" && entryKey(r.entry) == t.sel {
+			return i
+		}
+	}
+	return -1
+}
+
+// moveSel moves the selection by d session rows (headers are skipped).
+func (t *tui) moveSel(d int) {
+	i := t.selIndex()
+	if i < 0 {
+		for _, r := range t.rows {
+			if r.header == "" {
+				t.sel = entryKey(r.entry)
+				return
+			}
+		}
+		return
+	}
+	step := 1
+	if d < 0 {
+		step, d = -1, -d
+	}
+	for ; d > 0; d-- {
+		for j := i + step; j >= 0 && j < len(t.rows); j += step {
+			if t.rows[j].header == "" {
+				i = j
+				break
+			}
+		}
+	}
+	t.sel = entryKey(t.rows[i].entry)
+}
+
+// key handles one key press and reports whether to quit.
+func (t *tui) key(k ui.Key) bool {
+	if k.Name == "ctrl-c" {
+		return true
+	}
+	switch t.mode {
+	case modeMessage:
+		switch k.Name {
+		case "esc":
+			t.mode, t.input = modeList, nil
+		case "enter":
+			text := strings.TrimSpace(string(t.input))
+			t.mode, t.input = modeList, nil
+			if text != "" {
+				t.act(hub.ActMessage, text)
+			}
+		case "backspace":
+			if len(t.input) > 0 {
+				t.input = t.input[:len(t.input)-1]
+			}
+		case "":
+			t.input = append(t.input, k.Rune)
+		}
+		return false
+	case modeDetail:
+		switch {
+		case k.Name == "esc" || k.Name == "left" || k.Rune == 'q':
+			t.mode, t.scroll = modeList, 0
+			return false
+		case k.Name == "up":
+			t.scroll = max(0, t.scroll-1)
+			return false
+		case k.Name == "down":
+			t.scroll++
+			return false
+		case k.Name == "pgup":
+			t.scroll = max(0, t.scroll-10)
+			return false
+		case k.Name == "pgdown":
+			t.scroll += 10
+			return false
+		}
+	default:
+		switch {
+		case k.Rune == 'q' || k.Name == "esc":
+			return true
+		case k.Name == "up" || k.Rune == 'k':
+			t.moveSel(-1)
+			return false
+		case k.Name == "down" || k.Rune == 'j':
+			t.moveSel(1)
+			return false
+		case k.Name == "pgup":
+			t.moveSel(-10)
+			return false
+		case k.Name == "pgdown":
+			t.moveSel(10)
+			return false
+		case k.Name == "enter" || k.Name == "right":
+			if _, ok := t.selected(); ok {
+				t.mode, t.scroll = modeDetail, 0
+			}
+			return false
+		case k.Rune == 'd':
+			launch.OpenTab(t.st.cfg, "dashboard", "", []string{launch.Self(), "dashboard"})
+			t.setStatus("opening the dashboard in a new tab")
+			return false
+		case k.Rune == 'y':
+			if !t.busy {
+				t.busy = true
+				t.setStatus("syncing …")
+				go func() { t.done <- quietSync() }()
+			}
+			return false
+		}
+	}
+	// keys that act on the selected session, in the list and the detail view
+	switch k.Rune {
+	case 'm':
+		if _, ok := t.selected(); ok {
+			t.mode, t.input = modeMessage, nil
+		}
+	case 'n':
+		t.act(hub.ActNudge, "")
+	case 'r':
+		t.act(hub.ActRestart, "")
+	case 's':
+		if e, ok := t.selected(); ok && e.State == fleet.Stopped {
+			t.act("start", "")
+		} else {
+			t.act(hub.ActStop, "")
+		}
+	}
+	return false
+}
+
+// act runs an action on the selected session in the background.
+func (t *tui) act(action, text string) {
+	e, ok := t.selected()
+	if !ok {
+		return
+	}
+	if t.busy {
+		t.setStatus("still working on the last action …")
+		return
+	}
+	t.busy = true
+	verb := map[string]string{hub.ActMessage: "sending to", hub.ActNudge: "nudging", hub.ActRestart: "restarting", hub.ActStop: "stopping", "start": "starting"}[action]
+	t.setStatus(verb + " " + e.Name + " …")
+	st := t.st
+	go func() {
+		msg, err := tuiAct(st, e, action, text)
+		if err != nil {
+			t.done <- "✗ " + e.Name + ": " + err.Error()
+			return
+		}
+		t.done <- "✓ " + msg
+	}()
+}
+
+// tuiAct does an action without printing, for the interactive screen.
+func tuiAct(st *state, e fleet.Entry, action, text string) (string, error) {
+	me := "fleetdeck@" + st.cfg.Machine
+	by := "you, in fleetdeck"
+	if e.Machine != st.cfg.Machine {
+		if action == "start" {
+			return "", errors.New("start it on its own machine, or send it a message")
+		}
+		if e.State == fleet.Offline {
+			return "", fmt.Errorf("%s is offline", e.Machine)
+		}
+		if err := queueRequestBy(e.Name, me, by, action, text); err != nil {
+			return "", err
+		}
+		return "sent to " + e.Name + " on " + e.Machine + " through the hub; it arrives within a minute", nil
+	}
+	if action == "start" {
+		m, ok := st.reg.ByID(e.ID)
+		if !ok {
+			return "", errors.New("only managed sessions can be started (fleetdeck adopt)")
+		}
+		if err := launch.Start(st.cfg, launchSession(m, e), ""); err != nil && !errors.Is(err, launch.ErrRunning) {
+			return "", err
+		}
+		m.Paused = false
+		return "started " + e.Name, st.reg.Save()
+	}
+	res := actions.Do(me, by, action, text, e, hub.Controllers{}, st.cfg, st.reg, actions.Live{Cfg: st.cfg})
+	if res.Result != hub.Delivered {
+		return "", errors.New(res.Detail)
+	}
+	done := map[string]string{hub.ActMessage: "delivered to ", hub.ActNudge: "nudged ", hub.ActRestart: "restarted ", hub.ActStop: "stopped "}[action] + e.Name
+	return done, nil
+}
+
+// --- drawing ---
+
+func (t *tui) draw(out io.Writer) {
+	w, h := ui.Width(), ui.Height()
+	var lines []string
+	add := func(s string) { lines = append(lines, ui.Truncate(s, w-1)) }
+
+	// header
+	machines := map[string]bool{}
+	for _, e := range t.entries {
+		machines[e.Machine] = true
+	}
+	d := ui.Fg(ui.OffGray, "daemon off")
+	if t.daemonOn {
+		d = ui.Fg(ui.Green, "daemon on")
+	}
+	left := " " + ui.Bold(ui.Gradient("fleetdeck", ui.AccentA, ui.AccentB)) + ui.Dim(fmt.Sprintf(" · %d %s · %d %s · ",
+		max(1, len(machines)), plural(max(1, len(machines)), "machine", "machines"), len(t.entries), plural(len(t.entries), "session", "sessions"))) + d
+	right := ui.Dim(time.Now().Format("15:04:05")) + " "
+	add(left + strings.Repeat(" ", max(1, w-1-ui.VisibleWidth(left)-ui.VisibleWidth(right))) + right)
+	add(ui.Fg(ui.Faint, strings.Repeat("─", w-1)))
+
+	footer := t.footer(w)
+	activity := t.activity(w, 4)
+	body := h - len(lines) - len(footer) - len(activity) - 1
+	if body < 3 {
+		activity, body = nil, h-len(lines)-len(footer)-1
+	}
+
+	if t.mode == modeDetail {
+		lines = append(lines, t.detail(w, body)...)
+	} else {
+		lines = append(lines, t.list(w, body)...)
+	}
+	for len(lines) < h-len(footer)-len(activity) {
+		lines = append(lines, "")
+	}
+	lines = append(lines, activity...)
+	lines = append(lines, footer...)
+	if len(lines) > h {
+		lines = lines[:h]
+	}
+	drawFull(out, lines)
+}
+
+func (t *tui) list(w, height int) []string {
+	if len(t.rows) == 0 {
+		return []string{"", ui.Dim("   No sessions in the last few days. Start Claude Code anywhere and it shows up here.")}
+	}
+	sel := t.selIndex()
+	if sel < t.top {
+		t.top = sel
+	}
+	if sel >= t.top+height {
+		t.top = sel - height + 1
+	}
+	if t.top > 0 && t.top < len(t.rows) && t.rows[t.top].header == "" && t.top > 0 && t.rows[t.top-1].header != "" && sel-t.top+1 < height {
+		t.top-- // show the section title above the first visible session
+	}
+	multi := false
+	for _, e := range t.entries {
+		if e.Machine != t.st.cfg.Machine {
+			multi = true
+		}
+	}
+	var out []string
+	for i := t.top; i < len(t.rows) && len(out) < height; i++ {
+		r := t.rows[i]
+		if r.header != "" {
+			if len(out) > 0 {
+				if len(out) == height-1 {
+					break
+				}
+				out = append(out, "")
+			}
+			out = append(out, "  "+ui.Fg(r.color, ui.BarGlyph+" "+ui.Bold(r.header)))
+			continue
+		}
+		e := r.entry
+		pointer := "  "
+		if i == sel {
+			pointer = ui.Fg(ui.AccentA, "▸ ")
+		}
+		name := ui.Pad(ui.Truncate(e.Name, 24), 24)
+		if !e.Managed {
+			name = ui.Dim(name)
+		} else if i == sel {
+			name = ui.Bold(name)
+		}
+		cols := pointer + ui.Fg(ui.Hex(e.Color), ui.BarGlyph) + " " + name + " "
+		if multi {
+			cols += ui.Dim(ui.Pad(ui.Truncate(e.Machine, 10), 10)) + " "
+		}
+		cols += ui.Fg(stateRGB(e.State), ui.Pad(string(e.State), 8)) + " " + ui.Dim(ui.Pad(age(e.LastActivity, time.Now()), 4)) + "  "
+		rest := w - 1 - ui.VisibleWidth(cols)
+		detail := detailOf(e)
+		if i == sel {
+			detail = ui.Fg(ui.Text, detail)
+		} else {
+			detail = ui.Dim(detail)
+		}
+		out = append(out, cols+ui.Truncate(detail, max(0, rest)))
+	}
+	return out
+}
+
+func stateRGB(s fleet.State) ui.RGB { return s.Color() }
+
+func (t *tui) detail(w, height int) []string {
+	e, ok := t.selected()
+	if !ok {
+		return nil
+	}
+	var all []string
+	add := func(s string) { all = append(all, s) }
+	add("  " + ui.Fg(ui.Hex(e.Color), ui.BarGlyph) + " " + ui.Bold(e.Name) + "  " + ui.Fg(stateRGB(e.State), string(e.State)) +
+		ui.Dim(" · "+ago(e.LastActivity, time.Now())))
+	meta := []string{"project " + e.Project, e.Machine}
+	if e.Managed {
+		meta = append(meta, "managed")
+	} else {
+		meta = append(meta, "not managed")
+	}
+	if len(e.Touches) > 0 {
+		meta = append(meta, "also touches "+strings.Join(e.Touches, ", "))
+	}
+	add("    " + ui.Dim(strings.Join(meta, " · ")))
+	if e.Title != "" && e.Title != e.Name {
+		add("    " + e.Title)
+	}
+	add("")
+	switch {
+	case e.StatusOnly:
+		add(ui.Dim("    Its machine shares states only."))
+	case e.LastReply == "":
+		add(ui.Dim("    No reply yet."))
+	default:
+		for _, l := range strings.Split(e.LastReply, "\n") {
+			for _, wl := range wrapKeep(l, w-6) {
+				add("    " + wl)
+			}
+		}
+	}
+	if t.scroll > max(0, len(all)-height) {
+		t.scroll = max(0, len(all)-height)
+	}
+	end := min(len(all), t.scroll+height)
+	return all[t.scroll:end]
+}
+
+// wrapKeep wraps a line to width, keeping empty lines.
+func wrapKeep(s string, width int) []string {
+	if strings.TrimSpace(s) == "" {
+		return []string{""}
+	}
+	indent := s[:len(s)-len(strings.TrimLeft(s, " "))]
+	var out []string
+	for _, l := range wrap(s, max(10, width-len(indent))) {
+		out = append(out, indent+l)
+	}
+	return out
+}
+
+func (t *tui) activity(w, n int) []string {
+	if len(t.results) == 0 {
+		return nil
+	}
+	out := []string{ui.Fg(ui.Faint, strings.Repeat("─", w-1)), "  " + ui.Dim("ACTIVITY")}
+	now := time.Now()
+	for i, r := range t.results {
+		if i == n {
+			break
+		}
+		mark := ui.Fg(ui.Green, "✓")
+		if r.Result != hub.Delivered {
+			mark = ui.Fg(ui.Red, "✗")
+		}
+		line := fmt.Sprintf("  %s %s %s %s %s %s", mark, ui.Dim(ui.Pad(age(r.At, now), 4)), r.Sender(), ui.Dim("→"), r.Session, ui.Dim(r.Action))
+		if r.Detail != "" && r.Result != hub.Delivered {
+			line += ui.Dim(" · " + r.Detail)
+		}
+		out = append(out, ui.Truncate(line, w-1))
+	}
+	return out
+}
+
+func (t *tui) footer(w int) []string {
+	rule := ui.Fg(ui.Faint, strings.Repeat("─", w-1))
+	if t.mode == modeMessage {
+		e, _ := t.selected()
+		prompt := " message to " + ui.Bold(e.Name) + ": "
+		text := string(t.input)
+		room := w - 2 - ui.VisibleWidth(prompt)
+		if n := utf8.RuneCountInString(text); n > room && room > 0 {
+			text = "…" + string([]rune(text)[n-room+1:])
+		}
+		return []string{rule, prompt + text + ui.Fg(ui.AccentA, "▏"), ui.Dim(" enter send · esc cancel")}
+	}
+	status := ""
+	if t.status != "" && (t.busy || time.Since(t.statusT) < 8*time.Second) {
+		status = " " + t.status
+		switch {
+		case strings.HasPrefix(t.status, "✓"):
+			status = " " + ui.Fg(ui.Green, t.status)
+		case strings.HasPrefix(t.status, "✗"):
+			status = " " + ui.Fg(ui.Red, t.status)
+		}
+	}
+	var keys string
+	if t.mode == modeDetail {
+		keys = " ↑↓ scroll · m message · n nudge · r restart · s stop/start · esc back"
+	} else {
+		keys = " ↑↓ move · enter open · m message · n nudge · r restart · s stop/start · y sync · d dashboard · q quit"
+	}
+	return []string{rule, ui.Truncate(status, w-1), ui.Dim(ui.Truncate(keys, w-1))}
+}
+
+// drawFull repaints the whole screen.
+func drawFull(w io.Writer, lines []string) {
+	var b strings.Builder
+	b.WriteString("\x1b[H")
+	for i, l := range lines {
+		b.WriteString(l)
+		b.WriteString("\x1b[K")
+		if i < len(lines)-1 {
+			b.WriteString("\r\n")
+		}
+	}
+	b.WriteString("\x1b[J")
+	io.WriteString(w, b.String())
+}

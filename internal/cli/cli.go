@@ -7,6 +7,8 @@ import (
 	"os"
 	"runtime"
 	"strings"
+
+	"github.com/0aub/fleetdeck/internal/ui"
 )
 
 // Version is set at build time with -ldflags "-X github.com/0aub/fleetdeck/internal/cli.Version=v0.1.0".
@@ -28,6 +30,7 @@ var commands []command
 func init() {
 	commands = []command{
 		{name: "init", short: "set up this machine step by step (start here)", run: cmdInit},
+		{name: "home", short: "the summary screen, printed once", run: func([]string) error { return cmdHome() }},
 		{name: "status", aliases: []string{"st"}, usage: "[--local] [--json]",
 			short: "the board: every session, its project and state",
 			long:  "Shows every Claude Code session active in the last few days, grouped by project.\nSessions waiting for you are listed first. With a hub, other machines are\nincluded from the last sync; --local shows only this machine. --json prints JSON.",
@@ -106,6 +109,9 @@ func Run(args []string) int {
 		removeOldBinary()
 	}
 	if len(args) == 0 {
+		if ui.IsTerminal(os.Stdin) && ui.IsTerminal(os.Stdout) && os.Getenv("FLEETDECK_PLAIN") == "" {
+			return report(cmdTUI())
+		}
 		return report(cmdHome())
 	}
 	switch args[0] {
