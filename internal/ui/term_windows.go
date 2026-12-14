@@ -57,3 +57,15 @@ func Width() int {
 	}
 	return 100
 }
+
+// Height returns the console height in rows, or 30 when unknown.
+func Height() int {
+	var info consoleScreenBufferInfo
+	h := syscall.Handle(os.Stdout.Fd())
+	if r, _, _ := procGetConsoleScreenBufferInfo.Call(uintptr(h), uintptr(unsafe.Pointer(&info))); r != 0 {
+		if n := int(info.Window.Bottom-info.Window.Top) + 1; n > 0 {
+			return n
+		}
+	}
+	return 30
+}

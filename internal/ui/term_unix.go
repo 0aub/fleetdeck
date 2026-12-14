@@ -27,3 +27,16 @@ func Width() int {
 	}
 	return 100
 }
+
+// Height returns the terminal height in rows, or 30 when unknown.
+func Height() int {
+	var ws winsize
+	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, os.Stdout.Fd(), uintptr(syscall.TIOCGWINSZ), uintptr(unsafe.Pointer(&ws)))
+	if errno == 0 && ws.Row > 0 {
+		return int(ws.Row)
+	}
+	if n, err := strconv.Atoi(os.Getenv("LINES")); err == nil && n > 0 {
+		return n
+	}
+	return 30
+}

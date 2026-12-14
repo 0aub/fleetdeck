@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	enableEchoInput = 0x0004
-	enableLineInput = 0x0002
+	enableEchoInput        = 0x0004
+	enableLineInput        = 0x0002
+	enableVirtualTermInput = 0x0200 // arrow keys arrive as escape sequences
 )
 
 func rawMode(f *os.File) (func(), bool) {
@@ -17,7 +18,7 @@ func rawMode(f *os.File) (func(), bool) {
 	if r, _, _ := procGetConsoleMode.Call(uintptr(h), uintptr(unsafe.Pointer(&old))); r == 0 {
 		return nil, false
 	}
-	mode := old &^ (enableEchoInput | enableLineInput)
+	mode := old&^(enableEchoInput|enableLineInput) | enableVirtualTermInput
 	if r, _, _ := procSetConsoleMode.Call(uintptr(h), uintptr(mode)); r == 0 {
 		return nil, false
 	}
