@@ -23,6 +23,7 @@ type Session struct {
 	Title        string    // its name: /rename or --name, else Claude's title, else the first prompt
 	CustomTitle  string    // only the name the user gave it, if any
 	FirstPrompt  string    // the first thing the user typed
+	Entrypoint   string    // how Claude Code was started ("cli", "sdk-cli" for claude -p, ...)
 	LastUser     string    // the last message the user (or another session) sent
 	LastReply    string    // the last text Claude wrote
 	LastReplyAt  time.Time // when Claude wrote it
@@ -40,6 +41,7 @@ type line struct {
 	AITitle     string          `json:"aiTitle"`
 	Summary     string          `json:"summary"`
 	IsSidechain bool            `json:"isSidechain"`
+	Entrypoint  string          `json:"entrypoint"`
 	Message     json.RawMessage `json:"message"`
 }
 
@@ -108,6 +110,9 @@ func ReadSession(path string) (Session, error) {
 func (s *Session) apply(l line, aiTitle, summary *string, openTools, touched map[string]bool) {
 	if s.Cwd == "" && l.Cwd != "" {
 		s.Cwd = l.Cwd
+	}
+	if s.Entrypoint == "" && l.Entrypoint != "" {
+		s.Entrypoint = l.Entrypoint
 	}
 	if l.CustomTitle != "" {
 		s.CustomTitle = l.CustomTitle
@@ -214,11 +219,30 @@ func Discover(claudeDir string, since time.Time) ([]Session, error) {
 			continue
 		}
 		s, err := ReadSession(f)
-		if err != nil || s.Cwd == "" {
+		if err != nil || s.Cwd == "" || s.OneShot() {
 			continue
 		}
 		out = append(out, s)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].LastActivity.After(out[j].LastActivity) })
 	return out, nil
+}
+
+// relayPrompts start the one-shot runs that deliver messages (fleetdeck's
+// and the my-app bridge's). They are tools, not sessions to show.
+var relayPrompts = []string{"You are a message relay"}
+
+// OneShot reports whether this conversation was a non-interactive run
+// (claude -p, the SDK, or a message relay) rather than a session someone
+// works in.
+func (s Session) OneShot() bool {
+	if strings.HasPrefix(s.Entrypoint, "sdk") {
+		return true
+	}
+	for _, p := range relayPrompts {
+		if strings.HasPrefix(s.FirstPrompt, p) {
+			return true
+		}
+	}
+	return false
 }

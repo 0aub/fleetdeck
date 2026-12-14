@@ -73,3 +73,17 @@ func TestDiscoverSkipsOldAndAgents(t *testing.T) {
 		t.Fatalf("want only 'new', got %+v", got)
 	}
 }
+
+func TestDiscoverSkipsOneShotRuns(t *testing.T) {
+	dir := t.TempDir()
+	writeFixture(t, dir, "p", "real", fixture)
+	writeFixture(t, dir, "p", "relay", `{"type":"user","cwd":"/home/u","message":{"role":"user","content":"You are a message relay and nothing else. Use the SendMessage tool"}}`+"\n")
+	writeFixture(t, dir, "p", "print", `{"type":"user","cwd":"/home/u","entrypoint":"sdk-cli","message":{"role":"user","content":"summarize this"}}`+"\n")
+	got, err := Discover(dir, time.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != "real" {
+		t.Fatalf("want only the real session, got %d: %+v", len(got), got)
+	}
+}
