@@ -45,7 +45,28 @@ func cmdMCP(args []string) error {
 		from = as
 	}
 	srv := mcpServer(from, as)
+	srv.Client = os.Getenv("FLEETDECK_MCP_CLIENT") // set when it moved itself onto a new version
+	srv.AfterEach = followUpdates(func() string { return srv.Client })
 	return srv.Serve(os.Stdin, os.Stdout)
+}
+
+// followUpdates returns a check, run between requests, that moves the MCP
+// server onto a new fleetdeck when the program file is replaced (by
+// fleetdeck update), so the Claude app doesn't need restarting.
+func followUpdates(client func() string) func() {
+	self := launch.Self()
+	start, err := os.Stat(self)
+	if err != nil {
+		return nil
+	}
+	return func() {
+		now, err := os.Stat(self)
+		if err != nil || (now.ModTime().Equal(start.ModTime()) && now.Size() == start.Size()) {
+			return
+		}
+		env := append(os.Environ(), "FLEETDECK_MCP_CLIENT="+client())
+		reexec(self, env)
+	}
 }
 
 func mcpServer(from, as string) *mcp.Server {

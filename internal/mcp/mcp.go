@@ -4,10 +4,10 @@
 package mcp
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 )
 
@@ -27,6 +27,8 @@ type Server struct {
 	// Client is the app that connected, from its initialize request
 	// (e.g. "claude-ai", "claude-code").
 	Client string
+	// AfterEach runs after each answer is written, between requests.
+	AfterEach func()
 }
 
 type message struct {
@@ -56,29 +58,52 @@ func (s *Server) Serve(in io.Reader, out io.Writer) error {
 		m.JSONRPC = "2.0"
 		enc.Encode(m)
 	}
-	sc := bufio.NewScanner(in)
-	sc.Buffer(make([]byte, 64<<10), 16<<20)
-	for sc.Scan() {
-		line := sc.Bytes()
-		if len(line) == 0 {
+	// read one byte at a time: nothing is read ahead of the current request,
+	// so AfterEach may hand stdin to another program between requests
+	var line []byte
+	buf := make([]byte, 1)
+	for {
+		n, err := in.Read(buf)
+		if n == 1 && buf[0] != '\n' {
+			if len(line) < 16<<20 {
+				line = append(line, buf[0])
+			}
 			continue
 		}
-		var m message
-		if err := json.Unmarshal(line, &m); err != nil {
-			send(message{ID: json.RawMessage("null"), Error: &rpcError{-32700, "parse error"}})
-			continue
+		if n == 1 || (err != nil && len(line) > 0) {
+			s.handleLine(line, send)
+			line = line[:0]
+			if s.AfterEach != nil {
+				s.AfterEach()
+			}
 		}
-		if m.ID == nil {
-			continue // a notification: nothing to answer
+		if err == io.EOF {
+			return nil
 		}
-		result, rerr := s.handle(m.Method, m.Params)
-		if rerr != nil {
-			send(message{ID: m.ID, Error: rerr})
-		} else {
-			send(message{ID: m.ID, Result: result})
+		if err != nil {
+			return err
 		}
 	}
-	return sc.Err()
+}
+
+func (s *Server) handleLine(line []byte, send func(message)) {
+	if len(strings.TrimSpace(string(line))) == 0 {
+		return
+	}
+	var m message
+	if err := json.Unmarshal(line, &m); err != nil {
+		send(message{ID: json.RawMessage("null"), Error: &rpcError{-32700, "parse error"}})
+		return
+	}
+	if m.ID == nil {
+		return // a notification: nothing to answer
+	}
+	result, rerr := s.handle(m.Method, m.Params)
+	if rerr != nil {
+		send(message{ID: m.ID, Error: rerr})
+	} else {
+		send(message{ID: m.ID, Result: result})
+	}
 }
 
 func (s *Server) handle(method string, params json.RawMessage) (any, *rpcError) {
