@@ -166,6 +166,12 @@ func cmdInit(args []string) error {
 		}
 	}
 
+	if _, ok := st.reg.ByName(DeskName); !ok && yes(in, "Add a desk session that Claude Duet and your phone can ask about every session", true) {
+		if err := cmdDesk(nil); err != nil {
+			fmt.Println(ui.Fg(ui.Red, "    "+err.Error()))
+		}
+	}
+
 	step(5, "Start on sign-in")
 	if env, err := autostart.Detect(); err == nil {
 		p := autostart.PlanFor(env)
