@@ -157,8 +157,11 @@ func cmdInit(args []string) error {
 		fmt.Println(ui.Dim("    " + err.Error() + "; later: fleetdeck connect desktop"))
 	} else if connect.IsConnected(paths[0]) {
 		fmt.Println("    the Claude desktop app is already connected")
+		if err := linkFolder(in, ""); err != nil {
+			fmt.Println(ui.Fg(ui.Red, "    "+err.Error()))
+		}
 	} else if yes(in, "Add fleetdeck to the Claude desktop app", true) {
-		if err := connectDesktop(""); err != nil {
+		if err := connectDesktop("", in, ""); err != nil {
 			fmt.Println(ui.Fg(ui.Red, "    "+err.Error()))
 		}
 	}
@@ -201,6 +204,9 @@ func ask(in *bufio.Reader, q, def string) string {
 		fmt.Printf("    %s: ", q)
 	}
 	line, err := in.ReadString('\n')
+	if err != nil {
+		fmt.Println() // no input: end the question's line
+	}
 	line = strings.TrimSpace(line)
 	if line == "" || err != nil && line == "" {
 		return def

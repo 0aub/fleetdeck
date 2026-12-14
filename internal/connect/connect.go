@@ -85,27 +85,112 @@ func windowsDirs(appData, localAppData string) []string {
 // windowsAppData reads %APPDATA% and %LOCALAPPDATA% from inside WSL, as WSL
 // paths.
 func windowsAppData() (string, string, error) {
-	cmdExe := launch.FindWindowsExe("cmd.exe")
-	if cmdExe == "" {
+	if launch.FindWindowsExe("cmd.exe") == "" {
 		return "", "", errors.New("can't reach Windows from WSL (cmd.exe not found)")
 	}
-	read := func(v string) string {
-		out, err := launch.RunWindows(cmdExe, "/c", "echo", "%"+v+"%")
-		if err != nil || out == "" || strings.Contains(out, "%") {
-			return ""
-		}
-		p, err := exec.Command("wslpath", "-u", out).Output()
-		if err != nil {
-			return ""
-		}
-		return strings.TrimSpace(string(p))
-	}
-	app := read("APPDATA")
+	app := toWSL(windowsVar("APPDATA"))
 	if app == "" {
 		return "", "", errors.New("couldn't read the Windows APPDATA folder")
 	}
-	return app, read("LOCALAPPDATA"), nil
+	return app, toWSL(windowsVar("LOCALAPPDATA")), nil
 }
+
+// windowsVar reads a Windows environment variable from inside WSL, as
+// Windows shows it ("" when it can't).
+func windowsVar(v string) string {
+	cmdExe := launch.FindWindowsExe("cmd.exe")
+	if cmdExe == "" {
+		return ""
+	}
+	out, err := launch.RunWindows(cmdExe, "/c", "echo", "%"+v+"%")
+	if err != nil || out == "" || strings.Contains(out, "%") {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// toWSL turns a Windows path into the same path inside WSL.
+func toWSL(win string) string {
+	if win == "" {
+		return ""
+	}
+	p, err := exec.Command("wslpath", "-u", win).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(p))
+}
+
+// toWindows turns a WSL path into the path Windows apps use for it.
+func toWindows(local string) string {
+	p, err := exec.Command("wslpath", "-w", local).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(p))
+}
+
+// LinkFolderName is the default name of the folder that links a chat to
+// this computer.
+const LinkFolderName = "fleetdeck-link"
+
+// DefaultLinkFolder is where the link folder goes: the user's home folder
+// as the desktop app sees it, which is the Windows one under WSL. The app's
+// folder picker opens there, and the name says what it is for.
+func DefaultLinkFolder() string {
+	if launch.IsWSL() {
+		if home := windowsVar("USERPROFILE"); home != "" {
+			return home + `\` + LinkFolderName
+		}
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, LinkFolderName)
+}
+
+// MakeLinkFolder creates the link folder (path as the user or the desktop
+// app writes it) with a short note inside, and returns the path as the
+// desktop app shows it.
+func MakeLinkFolder(path string) (string, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "", errors.New("no folder given")
+	}
+	if strings.HasPrefix(path, "~") {
+		home, _ := os.UserHomeDir()
+		path = filepath.Join(home, strings.TrimLeft(path[1:], `/\`))
+	}
+	local, shown := path, path
+	if launch.IsWSL() {
+		if !strings.HasPrefix(path, "/") {
+			local = toWSL(path)
+			if local == "" {
+				return "", fmt.Errorf("can't find %s from WSL", path)
+			}
+		}
+		if shown = toWindows(local); shown == "" {
+			shown = path
+		}
+	}
+	if err := os.MkdirAll(local, 0o755); err != nil {
+		return "", err
+	}
+	note := filepath.Join(local, "README.txt")
+	if _, err := os.Stat(note); os.IsNotExist(err) {
+		_ = os.WriteFile(note, []byte(linkNote), 0o644)
+	}
+	return shown, nil
+}
+
+const linkNote = `This folder links a Claude chat to this computer, so the chat can use
+fleetdeck from your phone or the web.
+
+In the Claude desktop app, open the chat, choose + > Add folder, and pick
+this folder. The chat can read what is in here, so keep nothing else in it.
+Leave the folder where it is while chats are linked to it.
+`
 
 func userConfigDir() string {
 	if d, err := os.UserConfigDir(); err == nil {

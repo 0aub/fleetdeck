@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"bufio"
 	"fmt"
+	"os"
 
 	"github.com/0aub/fleetdeck/internal/config"
 	"github.com/0aub/fleetdeck/internal/connect"
@@ -26,7 +28,17 @@ func cmdConnect(args []string) error {
 	as := opts["as"]
 	switch app {
 	case "desktop":
-		return connectDesktop(as)
+		var in *bufio.Reader
+		if ui.IsTerminal(os.Stdin) {
+			in = bufio.NewReader(os.Stdin)
+		}
+		return connectDesktop(as, in, opts["folder"])
+	case "link":
+		var in *bufio.Reader
+		if ui.IsTerminal(os.Stdin) {
+			in = bufio.NewReader(os.Stdin)
+		}
+		return linkFolder(in, opts["folder"])
 	case "claude-code", "code":
 		cfg, err := config.Load()
 		if err != nil {
@@ -38,10 +50,10 @@ func cmdConnect(args []string) error {
 		fmt.Printf("  %s added fleetdeck to Claude Code · new sessions get the fleet tools\n", ui.Fg(ui.Green, "✓"))
 		return nil
 	}
-	return usagef("usage: fleetdeck connect [desktop | claude-code] [--as CONTROLLER] [--print]")
+	return usagef("usage: fleetdeck connect [desktop | link | claude-code] [--as CONTROLLER] [--folder PATH] [--print]")
 }
 
-func connectDesktop(as string) error {
+func connectDesktop(as string, in *bufio.Reader, folder string) error {
 	paths, err := connect.DesktopConfigs()
 	if err != nil {
 		return err
@@ -65,8 +77,41 @@ func connectDesktop(as string) error {
 		fmt.Println(ui.Dim("  Its chats can reach every session. To limit them: fleetdeck connect desktop --as NAME"))
 	}
 	fmt.Println()
-	fmt.Println("  To use it from your phone or claude.ai, link a chat to this computer once:")
-	fmt.Println("  open the chat in the desktop app, choose + > Add folder, and pick an empty folder.")
-	fmt.Println(ui.Dim("  The chat then reaches every machine on your hub while this one is on."))
+	return linkFolder(in, folder)
+}
+
+// linkFolder makes the folder a chat is linked to, so the chat can use
+// fleetdeck from a phone or the web, and says how to link it. It asks
+// where, with a default, when it can.
+func linkFolder(in *bufio.Reader, folder string) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if folder == "" {
+		def := cfg.LinkFolder
+		if def == "" {
+			def = connect.DefaultLinkFolder()
+		}
+		folder = def
+		if in != nil {
+			fmt.Println("  To use fleetdeck from your phone or claude.ai, a chat is linked to this computer")
+			fmt.Println("  through a folder. fleetdeck makes it; keep nothing else in it.")
+			folder = ask(in, "Folder", def)
+		}
+	}
+	shown, err := connect.MakeLinkFolder(folder)
+	if err != nil {
+		return fmt.Errorf("couldn't make the link folder: %w", err)
+	}
+	if shown != cfg.LinkFolder {
+		cfg.LinkFolder = shown
+		if err := cfg.Save(); err != nil {
+			return err
+		}
+	}
+	fmt.Printf("  %s link folder: %s\n", ui.Fg(ui.Green, "✓"), ui.Bold(shown))
+	fmt.Println("  Link a chat once: open it in the desktop app, choose + > Add folder, pick that folder.")
+	fmt.Println(ui.Dim("  It then works from your phone and the web while this computer and the app are on."))
 	return nil
 }

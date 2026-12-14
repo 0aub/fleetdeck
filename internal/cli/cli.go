@@ -35,9 +35,9 @@ func init() {
 	commands = []command{
 		// setup
 		{name: "init", group: "Setup", short: "set up this machine step by step (start here)", run: cmdInit},
-		{name: "connect", group: "Setup", usage: "[desktop | claude-code] [--as CONTROLLER] [--print]",
+		{name: "connect", group: "Setup", usage: "[desktop | link | claude-code] [--as CONTROLLER] [--folder PATH] [--print]",
 			short: "give the Claude desktop app or Claude Code the fleet tools",
-			long:  "Adds fleetdeck to the app's settings, keeping a backup. --print shows the settings to add by hand instead.\nWith --as, its chats act as that controller and only reach its scope.",
+			long:  "Adds fleetdeck to the app's settings, keeping a backup. --print shows the settings to add by hand instead.\nWith --as, its chats act as that controller and only reach its scope.\n`desktop` also makes the link folder. Add it to a chat in the desktop app (+ > Add folder)\nand that chat can use fleetdeck from your phone or the web.\n`link` makes only the folder. --folder sets where it goes (default: your home folder).",
 			run:   cmdConnect},
 		{name: "hub", group: "Setup", usage: "[connect OWNER/REPO [--create]]",
 			short: "join your machines through a private GitHub repo",

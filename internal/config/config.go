@@ -34,6 +34,10 @@ type Config struct {
 	// default replaces the old one.
 	RecentDaysSet bool `json:"recent_days_set,omitempty"`
 
+	// LinkFolder is the folder chats are linked to so they can use this
+	// computer's fleetdeck tools, as the desktop app shows its path.
+	LinkFolder string `json:"link_folder,omitempty"`
+
 	// Launch is how managed sessions are opened: LaunchTabs (a terminal tab
 	// per session, with Remote Control) or LaunchBackground (Claude Code's
 	// background sessions).

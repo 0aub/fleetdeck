@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/0aub/fleetdeck/internal/launch"
 )
 
 func TestDesktopKeepsOtherSettings(t *testing.T) {
@@ -58,5 +60,29 @@ func TestDesktopNewAndBrokenFiles(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(path); string(b) != `{not json` {
 		t.Fatal("broken file changed")
+	}
+}
+
+func TestMakeLinkFolder(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "fleetdeck-link")
+	shown, err := MakeLinkFolder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !launch.IsWSL() && shown != dir {
+		t.Fatalf("shown %q, want %q", shown, dir)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "README.txt")); err != nil {
+		t.Fatal("no note in the link folder")
+	}
+	os.WriteFile(filepath.Join(dir, "README.txt"), []byte("mine"), 0o644)
+	if _, err := MakeLinkFolder(dir); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "README.txt")); string(b) != "mine" {
+		t.Fatal("a second run replaced the note")
+	}
+	if _, err := MakeLinkFolder(" "); err == nil {
+		t.Fatal("an empty path should fail")
 	}
 }

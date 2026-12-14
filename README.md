@@ -96,12 +96,14 @@ your sessions keep running.
 Once, on that machine:
 
 1. Install the Claude desktop app and sign in with the account the chat is in.
-2. Run `fleetdeck connect desktop`, then quit the app fully and open it again.
-3. Make an empty folder, for example `fleetdeck-link` in your home folder.
-   The chat can read what's in it, so keep it empty.
-4. Open the chat in the desktop app, choose **+ > Add folder**, and pick that
-   folder.
+2. Run `fleetdeck connect desktop`. It asks where to make the link folder
+   (your home folder by default, as `fleetdeck-link`) and makes it.
+3. Quit the desktop app fully and open it again.
+4. Open the chat in the desktop app, choose **+ > Add folder**, and pick the
+   link folder.
 5. Ask the chat: "Show my fleetdeck board."
+
+Already connected? `fleetdeck connect link` makes only the folder.
 
 The chat now works from your phone and the web, as long as that machine is on
 and the desktop app is open. `fleetdeck autostart on` reopens your sessions
