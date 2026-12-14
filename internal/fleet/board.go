@@ -14,15 +14,18 @@ import (
 
 // Entry is one session on the board.
 type Entry struct {
-	Name         string    `json:"name"`
-	ID           string    `json:"id"`
-	Managed      bool      `json:"managed"`
-	Machine      string    `json:"machine"`
-	Project      string    `json:"project"`
-	Color        string    `json:"color"`
-	Touches      []string  `json:"touches,omitempty"`
-	State        State     `json:"state"`
-	Title        string    `json:"title,omitempty"`
+	Name    string   `json:"name"`
+	ID      string   `json:"id"`
+	Managed bool     `json:"managed"`
+	Machine string   `json:"machine"`
+	Project string   `json:"project"`
+	Color   string   `json:"color"`
+	Touches []string `json:"touches,omitempty"`
+	State   State    `json:"state"`
+	Title   string   `json:"title,omitempty"`
+	// Renamed means the user gave the session a name in Claude Code
+	// (/rename), a strong hint they care about it.
+	Renamed      bool      `json:"renamed,omitempty"`
 	LastReply    string    `json:"last_reply,omitempty"`
 	LastActivity time.Time `json:"last_activity"`
 	Cwd          string    `json:"cwd,omitempty"`
@@ -78,7 +81,7 @@ func Collect(cfg *config.Config, reg *Registry, now time.Time) ([]Entry, bool, e
 	changed := false
 	for _, s := range sessions {
 		e := Entry{
-			ID: s.ID, Machine: cfg.Machine, Title: s.Title, Cwd: s.Cwd,
+			ID: s.ID, Machine: cfg.Machine, Title: s.Title, Cwd: s.Cwd, Renamed: s.CustomTitle != "",
 			LastActivity: s.LastActivity, LastReply: s.LastReply,
 		}
 		if m, ok := reg.ByID(s.ID); ok {
