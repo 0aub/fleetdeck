@@ -24,7 +24,7 @@ that are waiting for you come first.
 
 <p align="center"><img src="docs/images/status.png" width="720" alt="fleetdeck status"></p>
 
-`fleetdeck watch` keeps it on screen and redraws it every 2 seconds.
+`fleetdeck` keeps it on screen, live (`fleetdeck watch` opens the same screen).
 `fleetdeck dashboard` opens the same board in your browser, with buttons to
 message, nudge, restart or stop a session:
 
@@ -107,7 +107,7 @@ start). The activity panel shows every request as it happens, and who sent it.
 ```sh
 fleetdeck                           # the interactive screen
 fleetdeck status                    # the board
-fleetdeck watch                     # the board, kept open
+fleetdeck watch                     # the same screen as fleetdeck alone
 fleetdeck dashboard                 # the board in your browser
 fleetdeck adopt SESSION --name api  # manage a session under a permanent name
 fleetdeck send api "run the tests"  # message a session on any machine
