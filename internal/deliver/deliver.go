@@ -57,16 +57,26 @@ func Send(t Target, text string, o Options) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "-p", "--model", model, "--max-turns", "6",
-		"--permission-prompts", "none", "--allowedTools", "ListAgents", "SendMessage")
-	if home, err := os.UserHomeDir(); err == nil {
-		cmd.Dir = home
+	args := []string{"-p", "--model", model, "--max-turns", "6",
+		"--permission-prompts", "none", "--allowedTools", "ListAgents", "SendMessage"}
+	// don't save the relay run as a conversation, so it never clutters the
+	// session list; older Claude Code versions lack the flag, so retry without
+	run := func(args []string) (string, error) {
+		cmd := exec.CommandContext(ctx, bin, args...)
+		if home, err := os.UserHomeDir(); err == nil {
+			cmd.Dir = home
+		}
+		cmd.Stdin = strings.NewReader(prompt)
+		var out bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &out
+		err := cmd.Run()
+		return out.String(), err
 	}
-	cmd.Stdin = strings.NewReader(prompt)
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	err := cmd.Run()
-	result := lastLines(out.String(), 3)
+	output, err := run(append(args, "--no-session-persistence"))
+	if err != nil && strings.Contains(output, "no-session-persistence") && ctx.Err() == nil {
+		output, err = run(args)
+	}
+	result := lastLines(output, 3)
 	if ctx.Err() != nil {
 		return fmt.Errorf("delivery timed out after %s", Timeout)
 	}

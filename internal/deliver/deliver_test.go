@@ -51,3 +51,18 @@ func TestSendFailed(t *testing.T) {
 		t.Fatalf("want the relay's reason, got %v", err)
 	}
 }
+
+func TestSendRetriesWithoutPersistenceFlag(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "claude")
+	script := "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = --no-session-persistence ] && { echo \"error: unknown option '--no-session-persistence'\"; exit 1; }; done\ncat >/dev/null\necho SENT\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := Send(Target{Name: "api"}, "hi", Options{ClaudeBin: bin}); err != nil {
+		t.Fatalf("want delivery on the retry, got %v", err)
+	}
+}
