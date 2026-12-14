@@ -154,7 +154,7 @@ func boardMarkdown(all []fleet.Entry, machines []Machine, remotesResults [][]Res
 	for _, m := range machines {
 		report := clock(m.Updated)
 		if m.Offline(now) {
-			report += " (offline)"
+			report += " (disconnected)"
 		}
 		fmt.Fprintf(&b, "| %s | %s | %s | %d | %s |\n", cell(m.Name), m.OS, m.Sharing, m.Sessions, report)
 	}

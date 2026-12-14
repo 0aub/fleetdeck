@@ -58,6 +58,7 @@ type tui struct {
 	done    chan string
 
 	showArchived bool
+	gone         []string // machines that stopped reporting, with how long ago
 }
 
 func entryKey(e fleet.Entry) string { return e.Machine + "/" + e.ID }
@@ -120,6 +121,12 @@ func (t *tui) load() {
 	}
 	_, t.daemonOn = daemon.Running()
 
+	t.gone = nil
+	for _, r := range cache.Remotes {
+		if r.Machine.Name != st.cfg.Machine && r.Machine.Offline(time.Now()) {
+			t.gone = append(t.gone, r.Machine.Name+" "+ago(r.Machine.Updated, time.Now()))
+		}
+	}
 	st.reg.MarkArchived(t.entries)
 	t.rows = nil
 	for _, sec := range fleet.Sections(t.entries, t.showArchived) {
@@ -350,7 +357,7 @@ func tuiAct(st *state, e fleet.Entry, action, text string) (string, error) {
 			return "", errors.New("start it on its own machine, or send it a message")
 		}
 		if e.State == fleet.Offline {
-			return "", fmt.Errorf("%s is offline", e.Machine)
+			return "", fmt.Errorf("%s is disconnected", e.Machine)
 		}
 		if err := queueRequestBy(e.Name, me, by, action, text); err != nil {
 			return "", err
@@ -441,6 +448,9 @@ func (t *tui) header(w int) []string {
 	if t.daemonOn {
 		d = ui.Fg(ui.Green, "daemon on")
 	}
+	if len(t.gone) > 0 {
+		d += ui.Dim(" · ") + ui.Fg(fleet.Offline.Color(), "disconnected: "+strings.Join(t.gone, ", "))
+	}
 	info := []string{
 		ui.Bold(machine) + ui.Dim(" · ") + first,
 		hubLine + ui.Dim(" · ") + d,
@@ -513,7 +523,7 @@ func (t *tui) list(w, height int) []string {
 		if multi {
 			cols += ui.Dim(ui.Pad(ui.Truncate(e.Machine, 10), 10)) + " "
 		}
-		cols += ui.Fg(stateRGB(e.State), ui.Pad(e.State.Label(), 8)) + " " + ui.Dim(ui.Pad(age(e.LastActivity, time.Now()), 4)) + "  "
+		cols += ui.Fg(stateRGB(e.State), ui.Pad(e.State.Label(), 12)) + " " + ui.Dim(ui.Pad(age(e.LastActivity, time.Now()), 4)) + "  "
 		rest := w - 1 - ui.VisibleWidth(cols)
 		detail := detailOf(e)
 		if r.kind == fleet.SectionClosed || r.kind == fleet.SectionArchived {

@@ -29,7 +29,7 @@ func TestBuildBoard(t *testing.T) {
 		`<img src="colors/web.svg"`,
 		`pipe\|name`,
 		"1 other recent session (not managed)",
-		"(offline)",
+		"(disconnected)",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("board.md missing %q\n%s", want, md)

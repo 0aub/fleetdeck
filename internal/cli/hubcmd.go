@@ -57,7 +57,7 @@ func hubInfo() error {
 	for _, r := range c.Remotes {
 		state := ui.Fg(ui.Green, "reporting")
 		if r.Machine.Offline(time.Now()) {
-			state = ui.Fg(ui.OffGray, "offline")
+			state = ui.Fg(ui.Red, "disconnected")
 		}
 		fmt.Printf("  %s %s %s %s\n", ui.Pad(r.Machine.Name, 14), ui.Pad(ui.Dim(r.Machine.OS), 8),
 			ui.Pad(state, 10), ui.Dim(fmt.Sprintf("%d %s, last report %s", len(r.Sessions), plural(len(r.Sessions), "session", "sessions"), ago(r.Machine.Updated, time.Now()))))

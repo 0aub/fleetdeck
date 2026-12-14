@@ -68,8 +68,10 @@ func (s State) Color() ui.RGB {
 		return ui.Green
 	case Waiting:
 		return ui.Yellow
-	case Stopped, Offline:
+	case Stopped:
 		return ui.OffGray // closed is normal, not an error
+	case Offline:
+		return ui.Red // its machine stopped reporting: worth noticing
 	default:
 		return ui.Muted
 	}
@@ -94,8 +96,11 @@ func (s State) Rank() int {
 // Label is the word shown for a state. A session with no process is shown
 // as "closed": it can be reopened, nothing is lost.
 func (s State) Label() string {
-	if s == Stopped {
+	switch s {
+	case Stopped:
 		return "closed"
+	case Offline:
+		return "disconnected"
 	}
 	return string(s)
 }

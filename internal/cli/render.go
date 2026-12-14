@@ -21,7 +21,7 @@ type boardOptions struct {
 const (
 	colName    = 24
 	colMachine = 10
-	colState   = 8
+	colState   = 12
 	colAge     = 5
 )
 

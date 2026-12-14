@@ -179,9 +179,13 @@ func Merge(local []fleet.Entry, machine string, c Cache) []fleet.Entry {
 		if r.Machine.Name == machine {
 			continue
 		}
+		gone := r.Machine.Offline(time.Now()) // checked on every read, not only at sync time
 		for _, e := range r.Sessions {
 			if e.Color == "" {
 				e.Color = ui.Muted.String()
+			}
+			if gone {
+				e.State = fleet.Offline
 			}
 			out = append(out, e)
 		}
