@@ -58,6 +58,7 @@ fleetdeck
 | `n` | nudge: tell it to read its messages and carry on |
 | `r` / `s` | restart / stop (or start a stopped one) |
 | `a` | manage a session: a fixed name, reopened after a crash |
+| `x` | archive a closed session (`h` shows archived ones) |
 | `q` | quit |
 
 Sessions waiting for you come first. Each project has its own color.
