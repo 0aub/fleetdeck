@@ -9,6 +9,7 @@ import (
 
 	"github.com/0aub/fleetdeck/internal/autostart"
 	"github.com/0aub/fleetdeck/internal/config"
+	"github.com/0aub/fleetdeck/internal/connect"
 	"github.com/0aub/fleetdeck/internal/daemon"
 	"github.com/0aub/fleetdeck/internal/fleet"
 	"github.com/0aub/fleetdeck/internal/launch"
@@ -66,7 +67,7 @@ func cmdInit(args []string) error {
 		return err
 	}
 
-	step(2, "The hub (a private GitHub repo your chats read)")
+	step(2, "The hub (a private GitHub repo that joins your machines)")
 	if cfg.Hub != "" {
 		fmt.Printf("    connected to %s\n", ui.Bold(cfg.Hub))
 	} else {
@@ -151,14 +152,14 @@ func cmdInit(args []string) error {
 		}
 	}
 
-	if cfg.Hub != "" {
-		step(4, "A Claude chat to steer them")
-		name := ask(in, "Controller name, or - to skip", "duet")
-		if name != "" && name != "-" {
-			scope := strings.Fields(ask(in, "Which sessions (* for all)", "*"))
-			if err := controllerAdd(name, scope); err != nil {
-				fmt.Println(ui.Fg(ui.Red, "    "+err.Error()))
-			}
+	step(4, "Let Claude chats see and steer them")
+	if paths, err := connect.DesktopConfigs(); err != nil {
+		fmt.Println(ui.Dim("    " + err.Error() + "; later: fleetdeck connect desktop"))
+	} else if connect.IsConnected(paths[0]) {
+		fmt.Println("    the Claude desktop app is already connected")
+	} else if yes(in, "Add fleetdeck to the Claude desktop app", true) {
+		if err := connectDesktop(""); err != nil {
+			fmt.Println(ui.Fg(ui.Red, "    "+err.Error()))
 		}
 	}
 

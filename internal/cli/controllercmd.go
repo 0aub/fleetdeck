@@ -123,7 +123,9 @@ func controllerAdd(name string, scope []string) error {
 		return err
 	}
 	fmt.Printf("  %s controller %s can reach: %s\n\n", ui.Fg(ui.Green, "✓"), ui.Bold(name), strings.Join(scope, " "))
-	showPrompt(cfg, name, scope)
+	fmt.Println("  Use it from the Claude desktop app: fleetdeck connect desktop --as " + name)
+	fmt.Println(ui.Dim("  For a chat that can write to GitHub instead: fleetdeck controller prompt " + name))
+	_ = cfg
 	return nil
 }
 
