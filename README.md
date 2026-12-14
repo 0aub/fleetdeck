@@ -6,7 +6,7 @@ your terminal or from any Claude chat.**
 <p align="center"><img src="docs/images/app.png" width="860" alt="the fleetdeck app"></p>
 
 - **One screen** for every session on every machine: its project, its state
-  (working, waiting for you, idle, stopped) and its latest reply.
+  (working, waiting for you, idle, closed, or disconnected when its machine stops reporting) and its latest reply.
 - **Steer** from the screen or from a Claude chat: message, nudge, restart,
   stop. Every request shows who sent it.
 - **Keep sessions alive:** they reopen after a crash or a reboot, with their
