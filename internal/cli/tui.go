@@ -382,50 +382,80 @@ func tuiAct(st *state, e fleet.Entry, action, text string) (string, error) {
 
 func (t *tui) draw(out io.Writer) {
 	w, h := ui.Width(), ui.Height()
-	var lines []string
-	add := func(s string) { lines = append(lines, ui.Truncate(s, w-1)) }
+	lines := t.header(w)
+	footer := t.footer(w)
+	body := max(3, h-len(lines)-len(footer))
 
-	// header
+	switch t.mode {
+	case modeDetail:
+		lines = append(lines, t.detail(w, body)...)
+	case modeActivity:
+		lines = append(lines, t.activityView(w, body)...)
+	default:
+		// sessions first, using only the lines they need; activity fills
+		// the rest of the screen under them
+		const minActivity = 6
+		list := t.list(w, max(3, body-minActivity))
+		lines = append(lines, list...)
+		if room := body - len(list); room >= 4 {
+			lines = append(lines, t.activity(w, room-3)...)
+		}
+	}
+	for len(lines) < h-len(footer) {
+		lines = append(lines, "")
+	}
+	lines = append(lines[:min(len(lines), h-len(footer))], footer...)
+	drawFull(out, lines)
+}
+
+// header is the top of the screen: the name in block letters, and this
+// machine's state beside it (or under it on a narrow screen).
+func (t *tui) header(w int) []string {
 	machines := map[string]bool{}
+	waiting := 0
 	for _, e := range t.entries {
 		machines[e.Machine] = true
+		if e.State == fleet.Waiting {
+			waiting++
+		}
+	}
+	nm := max(1, len(machines))
+	first := fmt.Sprintf("%d %s · %d %s", nm, plural(nm, "machine", "machines"), len(t.entries), plural(len(t.entries), "session", "sessions"))
+	if waiting > 0 {
+		first += " · " + ui.Fg(ui.Yellow, fmt.Sprintf("%d waiting for you", waiting))
+	}
+	hubLine := ui.Dim("no hub · this machine only")
+	machine := ""
+	if t.st != nil {
+		machine = t.st.cfg.Machine
+		if t.st.cfg.Hub != "" {
+			hubLine = ui.Dim("hub " + t.st.cfg.Hub)
+		}
 	}
 	d := ui.Fg(ui.OffGray, "daemon off")
 	if t.daemonOn {
 		d = ui.Fg(ui.Green, "daemon on")
 	}
-	left := " " + ui.Bold(ui.Gradient("fleetdeck", ui.AccentA, ui.AccentB)) + ui.Dim(fmt.Sprintf(" · %d %s · %d %s · ",
-		max(1, len(machines)), plural(max(1, len(machines)), "machine", "machines"), len(t.entries), plural(len(t.entries), "session", "sessions"))) + d
-	right := ui.Dim(time.Now().Format("15:04:05")) + " "
-	add(left + strings.Repeat(" ", max(1, w-1-ui.VisibleWidth(left)-ui.VisibleWidth(right))) + right)
-	add(ui.Fg(ui.Faint, strings.Repeat("─", w-1)))
-
-	footer := t.footer(w)
-	var activity []string
-	if t.mode != modeActivity {
-		activity = t.activity(w, max(3, h/4))
+	info := []string{
+		ui.Bold(machine) + ui.Dim(" · ") + first,
+		hubLine + ui.Dim(" · ") + d,
+		ui.Dim(Version + " · " + time.Now().Format("15:04:05")),
 	}
-	body := h - len(lines) - len(footer) - len(activity) - 1
-	if body < 3 {
-		activity, body = nil, h-len(lines)-len(footer)-1
-	}
-
-	if t.mode == modeDetail {
-		lines = append(lines, t.detail(w, body)...)
-	} else if t.mode == modeActivity {
-		lines = append(lines, t.activityView(w, body)...)
+	art := ui.BannerLines(40, -1) // the compact block letters
+	var out []string
+	if w >= 50+ui.VisibleWidth(info[0]) {
+		for i, a := range art {
+			out = append(out, ui.Truncate(" "+ui.Pad(a, 47)+info[i], w-1))
+		}
 	} else {
-		lines = append(lines, t.list(w, body)...)
+		for _, a := range art {
+			out = append(out, " "+a)
+		}
+		for _, l := range info {
+			out = append(out, ui.Truncate(" "+l, w-1))
+		}
 	}
-	for len(lines) < h-len(footer)-len(activity) {
-		lines = append(lines, "")
-	}
-	lines = append(lines, activity...)
-	lines = append(lines, footer...)
-	if len(lines) > h {
-		lines = lines[:h]
-	}
-	drawFull(out, lines)
+	return append(out, ui.Fg(ui.Faint, strings.Repeat("─", w-1)))
 }
 
 func (t *tui) list(w, height int) []string {
@@ -489,9 +519,6 @@ func (t *tui) list(w, height int) []string {
 		out = append(out, cols+ui.Truncate(detail, max(0, rest)))
 	}
 	if hidden := countSessions(t.rows[min(len(t.rows), last+1):]); hidden > 0 && len(out) > 0 {
-		for len(out) < height {
-			out = append(out, "")
-		}
 		out[len(out)-1] = ui.Dim(fmt.Sprintf("  ↓ %d more %s", hidden, plural(hidden, "session", "sessions")))
 	}
 	return out
@@ -567,10 +594,10 @@ func wrapKeep(s string, width int) []string {
 // activity is the panel under the sessions: the newest requests, at most
 // maxLines lines.
 func (t *tui) activity(w, maxLines int) []string {
+	out := []string{"", ui.Fg(ui.Faint, strings.Repeat("─", w-1)), "  " + ui.Dim("ACTIVITY") + ui.Fg(ui.Faint, "  tab: all of it")}
 	if len(t.results) == 0 {
-		return nil
+		return append(out, ui.Dim("  no requests yet: messages, nudges and restarts show here as they happen"))
 	}
-	out := []string{ui.Fg(ui.Faint, strings.Repeat("─", w-1)), "  " + ui.Dim("ACTIVITY") + ui.Fg(ui.Faint, "  tab: all of it")}
 	used := 0
 	for _, r := range t.results {
 		lines := activityLines(r, t.st.cfg.Machine, w, 2)
