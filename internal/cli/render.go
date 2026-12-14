@@ -33,7 +33,7 @@ func renderBoard(w io.Writer, entries []fleet.Entry, o boardOptions) {
 		width = 60
 	}
 	right := "updated " + o.Now.UTC().Format("15:04 UTC")
-	left := "  " + ui.Bold(o.Title)
+	left := "  " + titleText(o.Title)
 	fmt.Fprintln(w, left+strings.Repeat(" ", max(2, width-ui.VisibleWidth(left)-len(right)-2))+ui.Dim(right))
 	fmt.Fprintln(w)
 
@@ -179,4 +179,12 @@ func ago(t, now time.Time) string {
 		return a + " ago"
 	}
 	return "just now"
+}
+
+// titleText draws "fleetdeck" in the name's gradient and the rest in bold.
+func titleText(t string) string {
+	if rest, ok := strings.CutPrefix(t, "fleetdeck"); ok {
+		return ui.Bold(ui.Gradient("fleetdeck", ui.AccentA, ui.AccentB)) + ui.Bold(rest)
+	}
+	return ui.Bold(t)
 }
