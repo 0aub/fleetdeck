@@ -335,6 +335,9 @@ func (t *mcpTools) requests(map[string]any) (string, error) {
 		if r.Detail != "" {
 			b.WriteString(": " + r.Detail)
 		}
+		if r.Text != "" {
+			b.WriteString("\n  message: " + strings.Join(strings.Fields(r.Text), " "))
+		}
 		b.WriteString("\n")
 	}
 	return b.String(), nil

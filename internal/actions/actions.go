@@ -59,7 +59,7 @@ func Process(h *hub.Hub, cfg config.Config, reg *fleet.Registry, entries []fleet
 		if !ok {
 			continue // not on this machine
 		}
-		res := hub.Result{At: time.Now().UTC(), Machine: cfg.Machine, Session: r.Session, From: r.From, By: r.By, Action: r.Action, File: r.Path}
+		res := hub.Result{At: time.Now().UTC(), Machine: cfg.Machine, Session: r.Session, From: r.From, By: r.By, Action: r.Action, File: r.Path, Text: hub.Excerpt(r.Text)}
 		switch {
 		case ctlErr != nil:
 			res.Result, res.Detail = hub.Refused, ctlErr.Error()
@@ -160,7 +160,7 @@ func handle(r hub.Request, e fleet.Entry, ctl hub.Controllers, cfg config.Config
 // MCP server uses it for sessions that run here.
 func Do(from, by, action, text string, e fleet.Entry, ctl hub.Controllers, cfg config.Config, reg *fleet.Registry, run Runner) hub.Result {
 	r := hub.Request{Session: e.Name, From: from, By: by, Action: action, Text: text}
-	res := hub.Result{At: time.Now().UTC(), Machine: cfg.Machine, Session: e.Name, From: from, By: by, Action: action}
+	res := hub.Result{At: time.Now().UTC(), Machine: cfg.Machine, Session: e.Name, From: from, By: by, Action: action, Text: hub.Excerpt(text)}
 	res.Result, res.Detail = handle(r, e, ctl, cfg, reg, run)
 	appendLog([]hub.Result{res})
 	return res

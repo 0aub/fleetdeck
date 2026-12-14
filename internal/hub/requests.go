@@ -42,6 +42,7 @@ type Result struct {
 	Result  string    `json:"result"`
 	Detail  string    `json:"detail,omitempty"`
 	File    string    `json:"file,omitempty"`
+	Text    string    `json:"text,omitempty"` // the message, cut to 500 characters
 }
 
 // Results of handling a request.
@@ -193,6 +194,15 @@ func RequestContentBy(from, by, action, text string) string {
 	s += "action: " + action + "\n"
 	if text != "" {
 		s += "---\n" + text + "\n"
+	}
+	return s
+}
+
+// Excerpt cuts a message for keeping with its result.
+func Excerpt(s string) string {
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > 500 {
+		return string(r[:499]) + "…"
 	}
 	return s
 }
