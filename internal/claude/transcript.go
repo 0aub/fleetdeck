@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -58,50 +59,86 @@ type block struct {
 	Input     json.RawMessage `json:"input"`
 }
 
-// ReadSession parses one conversation file.
+// parsed is what has been read of one conversation file so far, so the
+// next read only parses the lines added since.
+type parsed struct {
+	s                Session
+	aiTitle, summary string
+	openTools        map[string]bool
+	touched          map[string]bool
+	offset           int64 // bytes parsed, always at the end of a line
+}
+
+var (
+	cacheMu sync.Mutex
+	cache   = map[string]*parsed{}
+)
+
+// ReadSession parses one conversation file. Within one run of fleetdeck it
+// remembers how far it read, and later calls only parse the new lines, so
+// watching large conversations stays fast.
 func ReadSession(path string) (Session, error) {
-	s := Session{ID: strings.TrimSuffix(filepath.Base(path), ".jsonl"), Path: path}
 	f, err := os.Open(path)
 	if err != nil {
-		return s, err
+		return Session{ID: strings.TrimSuffix(filepath.Base(path), ".jsonl"), Path: path}, err
 	}
 	defer f.Close()
-	if st, err := f.Stat(); err == nil {
-		s.LastActivity = st.ModTime()
+	st, err := f.Stat()
+	if err != nil {
+		return Session{}, err
 	}
 
-	var aiTitle, summary string
-	openTools := map[string]bool{}
-	touched := map[string]bool{}
-	r := bufio.NewReaderSize(f, 1<<20)
-	for {
-		raw, err := r.ReadBytes('\n')
-		if len(raw) > 0 {
-			var l line
-			if json.Unmarshal(raw, &l) == nil && !l.IsSidechain {
-				s.apply(l, &aiTitle, &summary, openTools, touched)
-			}
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return s, err
+	cacheMu.Lock()
+	p := cache[path]
+	cacheMu.Unlock()
+	if p == nil || st.Size() < p.offset {
+		// new, or the file was rewritten: start over
+		p = &parsed{
+			s:         Session{ID: strings.TrimSuffix(filepath.Base(path), ".jsonl"), Path: path},
+			openTools: map[string]bool{},
+			touched:   map[string]bool{},
 		}
 	}
+	if st.Size() > p.offset {
+		if _, err := f.Seek(p.offset, io.SeekStart); err != nil {
+			return p.s, err
+		}
+		r := bufio.NewReaderSize(f, 1<<20)
+		for {
+			raw, err := r.ReadBytes('\n')
+			if err == io.EOF {
+				break // a line still being written: read it next time
+			}
+			if err != nil {
+				return p.s, err
+			}
+			p.offset += int64(len(raw))
+			var l line
+			if json.Unmarshal(raw, &l) == nil && !l.IsSidechain {
+				p.s.apply(l, &p.aiTitle, &p.summary, p.openTools, p.touched)
+			}
+		}
+		cacheMu.Lock()
+		cache[path] = p
+		cacheMu.Unlock()
+	}
+
+	s := p.s
+	s.LastActivity = st.ModTime()
 	switch {
 	case s.CustomTitle != "":
 		s.Title = s.CustomTitle
-	case aiTitle != "":
-		s.Title = aiTitle
-	case summary != "":
-		s.Title = summary
+	case p.aiTitle != "":
+		s.Title = p.aiTitle
+	case p.summary != "":
+		s.Title = p.summary
 	default:
 		s.Title = oneLine(s.FirstPrompt)
 	}
-	s.PendingTool = len(openTools) > 0
-	for p := range touched {
-		s.Touched = append(s.Touched, p)
+	s.PendingTool = len(p.openTools) > 0
+	s.Touched = make([]string, 0, len(p.touched))
+	for t := range p.touched {
+		s.Touched = append(s.Touched, t)
 	}
 	sort.Strings(s.Touched)
 	return s, nil

@@ -3,6 +3,7 @@ package claude
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -85,5 +86,40 @@ func TestDiscoverSkipsOneShotRuns(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].ID != "real" {
 		t.Fatalf("want only the real session, got %d: %+v", len(got), got)
+	}
+}
+
+func TestReadSessionIncremental(t *testing.T) {
+	dir := t.TempDir()
+	lines := strings.SplitAfter(fixture, "\n")
+	path := filepath.Join(dir, "s.jsonl")
+	os.WriteFile(path, []byte(lines[0]+lines[1]), 0o644)
+	first, err := ReadSession(path)
+	if err != nil || first.FirstPrompt != "fix the login bug" || !first.PendingTool {
+		t.Fatalf("first read: %+v %v", first, err)
+	}
+	// the rest arrives, the last line in two halves
+	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	rest := strings.Join(lines[2:], "")
+	f.WriteString(rest[:len(rest)-10])
+	f.Close()
+	ReadSession(path)
+	f, _ = os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString(rest[len(rest)-10:])
+	f.Close()
+	got, _ := ReadSession(path)
+
+	cacheMu.Lock()
+	delete(cache, path)
+	cacheMu.Unlock()
+	want, _ := ReadSession(path)
+	if got.Title != want.Title || got.LastReply != want.LastReply || got.PendingTool != want.PendingTool ||
+		strings.Join(got.Touched, ",") != strings.Join(want.Touched, ",") || got.Title != "app-login" {
+		t.Fatalf("incremental read differs:\n got %+v\nwant %+v", got, want)
+	}
+	// a rewritten (shorter) file is read again from the start
+	os.WriteFile(path, []byte(lines[0]), 0o644)
+	if s, _ := ReadSession(path); s.LastReply != "" || s.Title != "fix the login bug" {
+		t.Fatalf("rewrite not noticed: %+v", s)
 	}
 }
