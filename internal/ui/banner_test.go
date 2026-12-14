@@ -43,3 +43,18 @@ func TestVisibleWidthSkipsEscapes(t *testing.T) {
 	}
 	Enabled = false
 }
+
+func TestFullBannerFitsItsThreshold(t *testing.T) {
+	Enabled = false
+	for _, l := range BannerLines(fullBannerCols, -1) {
+		if n := len([]rune(l)); n > fullBannerCols {
+			t.Fatalf("full banner line is %d columns, terminal is %d", n, fullBannerCols)
+		}
+	}
+	if len(BannerLines(fullBannerCols, -1)) != 6 {
+		t.Fatal("73 columns should get the full banner")
+	}
+	if n := len([]rune(taglineLine(fullBannerCols, "v0.1.0-test2"))); n > fullBannerCols {
+		t.Fatalf("tagline is %d columns", n)
+	}
+}

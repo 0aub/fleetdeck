@@ -16,7 +16,7 @@ var bannerArt = []string{
 	`╚═╝     ╚══════╝╚══════╝╚══════╝   ╚═╝   ╚═════╝ ╚══════╝ ╚═════╝╚═╝  ╚═╝`,
 }
 
-// smallArt is the same name for terminals under 76 columns: block letters
+// smallArt is the same name for terminals narrower than the full banner: block letters
 // drawn from a 5-pixel-high bitmap with half blocks, 45 columns wide.
 var smallArt = halfBlocks([]string{
 	"####.#....####.####.#####.###..####..###.#..#",
@@ -50,6 +50,9 @@ func halfBlocks(rows []string) []string {
 	return out
 }
 
+// fullBannerCols is the narrowest terminal that fits the full banner.
+const fullBannerCols = 73
+
 // Tagline is the one-line description under the banner.
 const Tagline = "let any Claude chat see and steer your Claude Code sessions"
 
@@ -59,7 +62,7 @@ const Tagline = "let any Claude chat see and steer your Claude Code sessions"
 // pass -1 for all of them.
 func BannerLines(width, visible int) []string {
 	art := bannerArt
-	if width < 76 {
+	if width < fullBannerCols {
 		art = smallArt
 	}
 	cols := 0
@@ -101,7 +104,7 @@ func BannerLines(width, visible int) []string {
 
 // BannerWidth is the number of columns the banner takes at this width.
 func BannerWidth(width int) int {
-	if width < 76 {
+	if width < fullBannerCols {
 		return len([]rune(smallArt[0]))
 	}
 	return len([]rune(bannerArt[0]))
@@ -120,7 +123,7 @@ func PrintBanner(w io.Writer, version string) {
 func taglineLine(width int, version string) string {
 	bw := BannerWidth(width)
 	left := "  " + Tagline
-	if width < 76 {
+	if width < fullBannerCols {
 		left = "see and steer your Claude Code sessions"
 	}
 	gap := bw - len([]rune(left)) - len(version)
