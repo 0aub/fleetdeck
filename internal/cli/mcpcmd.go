@@ -50,13 +50,22 @@ func cmdMCP(args []string) error {
 
 func mcpServer(from, as string) *mcp.Server {
 	session := map[string]string{"session": "the session's name (from fleet_board)"}
+	sender := "your role in a few words, e.g. \"my-app architect\" or \"animate architect\"; shown to the session and the user"
+	withSender := func(m map[string]string) map[string]string {
+		out := map[string]string{"from?": sender}
+		for k, v := range m {
+			out[k] = v
+		}
+		return out
+	}
 	t := &mcpTools{from: from, as: as}
-	return &mcp.Server{
+	srv := &mcp.Server{
 		Name:    "fleetdeck",
 		Version: Version,
 		Instructions: "fleetdeck shows the user's Claude Code sessions on all their machines and lets you steer them. " +
 			"Start with fleet_board. Sessions marked waiting are asking the user something: tell the user, or answer if you know what the user wants. " +
-			"Messages you send reach the session marked as coming from " + from + ", never as the user's approval. " +
+			"Messages you send reach the session marked as coming from you, never as the user's approval. " +
+			"In every action, set from to your role in a few words (for example \"my-app architect\"), so the session and the user know who asked. " +
 			"Actions on another machine are carried out on that machine's next sync, within about a minute; check them with fleet_requests.",
 		Tools: []mcp.Tool{
 			{Name: "fleet_board", Description: "Every session you can reach: machine, project, state (working, waiting, idle, stopped, offline) and the start of its latest reply. Waiting sessions come first.",
@@ -64,21 +73,48 @@ func mcpServer(from, as string) *mcp.Server {
 			{Name: "fleet_session", Description: "One session in full: its title, state, project, machine and whole latest reply.",
 				InputSchema: mcp.Schema(session), Run: t.session},
 			{Name: "fleet_send", Description: "Send a message to a session. A stopped managed session is started with it.",
-				InputSchema: mcp.Schema(map[string]string{"session": session["session"], "message": "what to tell the session"}),
+				InputSchema: mcp.Schema(withSender(map[string]string{"session": session["session"], "message": "what to tell the session"})),
 				Run:         func(a map[string]any) (string, error) { return t.act(a, hub.ActMessage, mcp.Str(a, "message")) }},
 			{Name: "fleet_nudge", Description: "Tell a session to read its newest messages and carry on with its task.",
-				InputSchema: mcp.Schema(session), Run: func(a map[string]any) (string, error) { return t.act(a, hub.ActNudge, "") }},
+				InputSchema: mcp.Schema(withSender(session)), Run: func(a map[string]any) (string, error) { return t.act(a, hub.ActNudge, "") }},
 			{Name: "fleet_restart", Description: "Restart a managed session (it resumes the same conversation).",
-				InputSchema: mcp.Schema(session), Run: func(a map[string]any) (string, error) { return t.act(a, hub.ActRestart, "") }},
+				InputSchema: mcp.Schema(withSender(session)), Run: func(a map[string]any) (string, error) { return t.act(a, hub.ActRestart, "") }},
 			{Name: "fleet_stop", Description: "Stop a session. A managed one is paused, so it stays down until it is started or messaged.",
-				InputSchema: mcp.Schema(session), Run: func(a map[string]any) (string, error) { return t.act(a, hub.ActStop, "") }},
+				InputSchema: mcp.Schema(withSender(session)), Run: func(a map[string]any) (string, error) { return t.act(a, hub.ActStop, "") }},
 			{Name: "fleet_requests", Description: "The latest actions taken on sessions, by anyone, and whether they worked.",
 				InputSchema: mcp.Schema(nil), Run: t.requests},
 		},
 	}
+	t.client = func() string { return srv.Client }
+	return srv
 }
 
-type mcpTools struct{ from, as string }
+type mcpTools struct {
+	from, as string
+	client   func() string
+}
+
+// by describes who is calling: the role the chat gave, and the app.
+func (t *mcpTools) by(a map[string]any) string {
+	app := ""
+	if t.client != nil {
+		app = map[string]string{"claude-ai": "Claude desktop", "claude-code": "Claude Code"}[t.client()]
+		if app == "" {
+			app = t.client()
+		}
+	}
+	role := strings.TrimSpace(mcp.Str(a, "from"))
+	if r := []rune(role); len(r) > 60 {
+		role = string(r[:60])
+	}
+	switch {
+	case role != "" && app != "":
+		return role + " (" + app + ")"
+	case role != "":
+		return role
+	}
+	return app
+}
 
 // view is everything the tools need, read fresh on each call.
 type mcpView struct {
@@ -231,7 +267,7 @@ func (t *mcpTools) act(a map[string]any, action, text string) (string, error) {
 		if v.scoped && !v.ctl.Allows(t.from, e) {
 			return "", fmt.Errorf("%s may not reach %s", t.from, e.Name)
 		}
-		res := actions.Do(t.from, action, text, e, v.ctl, v.st.cfg, v.st.reg, actions.Live{Cfg: v.st.cfg})
+		res := actions.Do(t.from, t.by(a), action, text, e, v.ctl, v.st.cfg, v.st.reg, actions.Live{Cfg: v.st.cfg})
 		if res.Result != hub.Delivered {
 			return "", fmt.Errorf("%s: %s", res.Result, res.Detail)
 		}
@@ -248,7 +284,7 @@ func (t *mcpTools) act(a map[string]any, action, text string) (string, error) {
 	if e.State == fleet.Offline {
 		return "", fmt.Errorf("%s is on %s, which is offline; the request would wait until it comes back", e.Name, e.Machine)
 	}
-	if err := queueRequest(e.Name, t.from, action, text); err != nil {
+	if err := queueRequestBy(e.Name, t.from, t.by(a), action, text); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("sent to %s on %s through the hub; it is carried out within about a minute (see fleet_requests)", e.Name, e.Machine), nil
@@ -274,7 +310,7 @@ func (t *mcpTools) requests(map[string]any) (string, error) {
 	}
 	var b strings.Builder
 	for _, r := range rs {
-		fmt.Fprintf(&b, "- %s: %s → %s (%s) %s on %s", ago(r.At, v.st.now), r.From, r.Session, r.Action, r.Result, r.Machine)
+		fmt.Fprintf(&b, "- %s: %s → %s (%s) %s on %s", ago(r.At, v.st.now), r.Sender(), r.Session, r.Action, r.Result, r.Machine)
 		if r.Detail != "" {
 			b.WriteString(": " + r.Detail)
 		}

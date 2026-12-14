@@ -124,7 +124,7 @@ func watchFooter(w io.Writer, every time.Duration, keys bool, note string) {
 			if r.Result != "delivered" {
 				mark = ui.Fg(ui.Red, "✗")
 			}
-			line := fmt.Sprintf("  %s %s %s → %s", mark, ui.Dim(ago(r.At, now)), r.From, r.Session)
+			line := fmt.Sprintf("  %s %s %s → %s", mark, ui.Dim(ago(r.At, now)), r.Sender(), r.Session)
 			if r.Detail != "" {
 				line += ui.Dim(" · " + r.Detail)
 			}

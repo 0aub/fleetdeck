@@ -145,7 +145,7 @@ func boardMarkdown(all []fleet.Entry, machines []Machine, remotesResults [][]Res
 			if r.Detail != "" {
 				res += ": " + r.Detail
 			}
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", clock(r.At), cell(r.Session), cell(r.From), r.Action, cell(clip(res, 160)))
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", clock(r.At), cell(r.Session), cell(r.Sender()), r.Action, cell(clip(res, 160)))
 		}
 		b.WriteString("\n")
 	}

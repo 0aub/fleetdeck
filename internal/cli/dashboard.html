@@ -234,7 +234,7 @@ function render() {
   rbox.replaceChildren(...reqs.map(r => {
     const d = el("div", "req");
     const ok = r.result === "delivered";
-    const what = el("div", "what", r.from + " → " + r.session + " · " + r.action + (r.detail ? " · " + r.detail : ""));
+    const what = el("div", "what", (r.by || r.from) + " → " + r.session + " · " + r.action + (r.detail ? " · " + r.detail : ""));
     what.title = what.textContent;
     d.append(el("span", ok ? "ok" : "bad", ok ? "✓" : "✗"), el("span", "age", ago(r.at, now)), what);
     return d;

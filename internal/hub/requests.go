@@ -26,6 +26,7 @@ type Request struct {
 	Path    string // relative to the hub clone, with forward slashes
 	Session string
 	From    string
+	By      string // optional: who the sender says it is
 	Action  string
 	Text    string
 }
@@ -36,6 +37,7 @@ type Result struct {
 	Machine string    `json:"machine"`
 	Session string    `json:"session"`
 	From    string    `json:"from"`
+	By      string    `json:"by,omitempty"` // who the sender said it is, e.g. "animate architect (Claude desktop)"
 	Action  string    `json:"action"`
 	Result  string    `json:"result"`
 	Detail  string    `json:"detail,omitempty"`
@@ -100,6 +102,8 @@ func readRequest(path string) (Request, error) {
 		switch strings.ToLower(strings.TrimSpace(k)) {
 		case "from":
 			r.From = strings.TrimSpace(v)
+		case "by":
+			r.By = strings.TrimSpace(v)
 		case "action":
 			r.Action = strings.ToLower(strings.TrimSpace(v))
 		}
@@ -156,6 +160,37 @@ func NewRequestPath(session, action string, at time.Time) string {
 // RequestContent writes a request file's content.
 func RequestContent(from, action, text string) string {
 	s := "from: " + from + "\naction: " + action + "\n"
+	if text != "" {
+		s += "---\n" + text + "\n"
+	}
+	return s
+}
+
+// Sender is the name to show for a result: who sent it, and the controller
+// it acted as.
+func (r Result) Sender() string { return who(r.By, r.From) }
+
+// Who is the name to show for a request's sender.
+func (r Request) Who() string { return who(r.By, r.From) }
+
+func who(by, from string) string {
+	switch {
+	case by == "":
+		return from
+	case strings.HasPrefix(from, "fleetdeck@"):
+		return by
+	default:
+		return by + " as " + from
+	}
+}
+
+// RequestContentBy is RequestContent with the sender's own description.
+func RequestContentBy(from, by, action, text string) string {
+	s := "from: " + from + "\n"
+	if by = strings.TrimSpace(strings.ReplaceAll(by, "\n", " ")); by != "" {
+		s += "by: " + by + "\n"
+	}
+	s += "action: " + action + "\n"
 	if text != "" {
 		s += "---\n" + text + "\n"
 	}

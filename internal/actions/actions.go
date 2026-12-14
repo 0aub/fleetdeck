@@ -59,7 +59,7 @@ func Process(h *hub.Hub, cfg config.Config, reg *fleet.Registry, entries []fleet
 		if !ok {
 			continue // not on this machine
 		}
-		res := hub.Result{At: time.Now().UTC(), Machine: cfg.Machine, Session: r.Session, From: r.From, Action: r.Action, File: r.Path}
+		res := hub.Result{At: time.Now().UTC(), Machine: cfg.Machine, Session: r.Session, From: r.From, By: r.By, Action: r.Action, File: r.Path}
 		switch {
 		case ctlErr != nil:
 			res.Result, res.Detail = hub.Refused, ctlErr.Error()
@@ -109,7 +109,7 @@ func handle(r hub.Request, e fleet.Entry, ctl hub.Controllers, cfg config.Config
 		if r.Action == hub.ActNudge || text == "" {
 			text = hub.NudgeText
 		}
-		wrapped := deliver.Wrap(r.From, text)
+		wrapped := deliver.Wrap(r.Who(), text)
 		if e.State == fleet.Stopped {
 			if managed && !m.Paused {
 				if err := run.Start(sess, wrapped); err != nil {
@@ -158,9 +158,9 @@ func handle(r hub.Request, e fleet.Entry, ctl hub.Controllers, cfg config.Config
 // Do carries out one action right away for a session on this machine, with
 // the same checks as a request through the hub, and logs the result. The
 // MCP server uses it for sessions that run here.
-func Do(from, action, text string, e fleet.Entry, ctl hub.Controllers, cfg config.Config, reg *fleet.Registry, run Runner) hub.Result {
-	r := hub.Request{Session: e.Name, From: from, Action: action, Text: text}
-	res := hub.Result{At: time.Now().UTC(), Machine: cfg.Machine, Session: e.Name, From: from, Action: action}
+func Do(from, by, action, text string, e fleet.Entry, ctl hub.Controllers, cfg config.Config, reg *fleet.Registry, run Runner) hub.Result {
+	r := hub.Request{Session: e.Name, From: from, By: by, Action: action, Text: text}
+	res := hub.Result{At: time.Now().UTC(), Machine: cfg.Machine, Session: e.Name, From: from, By: by, Action: action}
 	res.Result, res.Detail = handle(r, e, ctl, cfg, reg, run)
 	appendLog([]hub.Result{res})
 	return res

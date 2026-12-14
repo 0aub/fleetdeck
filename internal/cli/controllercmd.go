@@ -299,6 +299,11 @@ func sendTo(ref, action, text string) error {
 // That machine checks the controller's scope and carries it out on its
 // next sync.
 func queueRequest(session, from, action, text string) error {
+	return queueRequestBy(session, from, "", action, text)
+}
+
+// queueRequestBy is queueRequest with the sender's own description.
+func queueRequestBy(session, from, by, action, text string) error {
 	_, h, err := openHub()
 	if err != nil {
 		return err
@@ -309,6 +314,6 @@ func queueRequest(session, from, action, text string) error {
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			return err
 		}
-		return os.WriteFile(full, []byte(hub.RequestContent(from, action, text)), 0o644)
+		return os.WriteFile(full, []byte(hub.RequestContentBy(from, by, action, text)), 0o644)
 	})
 }

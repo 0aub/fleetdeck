@@ -100,7 +100,7 @@ func daemonRound(rec *daemon.Recovery) error {
 		return err
 	}
 	for _, r := range rep.Results {
-		daemon.Logf("request %s from %s for %s: %s %s", r.Action, r.From, r.Session, r.Result, r.Detail)
+		daemon.Logf("request %s from %s for %s: %s %s", r.Action, r.Sender(), r.Session, r.Result, r.Detail)
 	}
 	if rep.PublishedStatus || rep.PublishedBoard {
 		daemon.Logf("synced: %d machines, %d sessions", rep.Machines, rep.Sessions)

@@ -24,6 +24,9 @@ type Tool struct {
 type Server struct {
 	Name, Version, Instructions string
 	Tools                       []Tool
+	// Client is the app that connected, from its initialize request
+	// (e.g. "claude-ai", "claude-code").
+	Client string
 }
 
 type message struct {
@@ -83,8 +86,12 @@ func (s *Server) handle(method string, params json.RawMessage) (any, *rpcError) 
 	case "initialize":
 		var p struct {
 			ProtocolVersion string `json:"protocolVersion"`
+			ClientInfo      struct {
+				Name string `json:"name"`
+			} `json:"clientInfo"`
 		}
 		json.Unmarshal(params, &p)
+		s.Client = p.ClientInfo.Name
 		v := versions[0]
 		for _, known := range versions {
 			if known == p.ProtocolVersion {

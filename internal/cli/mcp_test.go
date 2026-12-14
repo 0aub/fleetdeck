@@ -78,3 +78,24 @@ func TestMCPScopesAndRemoteRequests(t *testing.T) {
 		t.Fatal("without --as every session is visible")
 	}
 }
+
+func TestMCPSenderLabel(t *testing.T) {
+	tl := &mcpTools{from: "fleetdeck@desk", client: func() string { return "claude-ai" }}
+	if got := tl.by(map[string]any{"from": "animate architect"}); got != "animate architect (Claude desktop)" {
+		t.Fatalf("got %q", got)
+	}
+	if got := tl.by(map[string]any{}); got != "Claude desktop" {
+		t.Fatalf("got %q", got)
+	}
+	r := hub.Result{From: "architect", By: "my-app architect (Claude desktop)"}
+	if r.Sender() != "my-app architect (Claude desktop) as architect" {
+		t.Fatalf("sender %q", r.Sender())
+	}
+	if (hub.Result{From: "fleetdeck@desk", By: "Claude Code"}).Sender() != "Claude Code" {
+		t.Fatal("own machine")
+	}
+	req := hub.RequestContentBy("duet", "phone assistant", hub.ActNudge, "")
+	if !strings.Contains(req, "by: phone assistant\n") {
+		t.Fatalf("request: %q", req)
+	}
+}
