@@ -153,3 +153,16 @@ func TestCacheSurvivesRuns(t *testing.T) {
 		t.Fatalf("resumed parse differs:\n got %+v\nwant %+v", got, want)
 	}
 }
+
+func TestRewriteSameSizeNoticed(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s.jsonl")
+	a := `{"type":"user","cwd":"/a","message":{"role":"user","content":"aaaa"}}` + "\n"
+	b := `{"type":"user","cwd":"/b","message":{"role":"user","content":"bbbbbbbb"}}` + "\n"
+	os.WriteFile(path, []byte(a), 0o644)
+	ReadSession(path)
+	os.WriteFile(path, []byte(b), 0o644) // longer, different: a plain size check would resume
+	if s, _ := ReadSession(path); s.Cwd != "/b" || s.FirstPrompt != "bbbbbbbb" {
+		t.Fatalf("rewrite missed: %+v", s)
+	}
+}

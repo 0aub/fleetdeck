@@ -66,7 +66,20 @@ type parsed struct {
 	aiTitle, summary string
 	openTools        map[string]bool
 	touched          map[string]bool
-	offset           int64 // bytes parsed, always at the end of a line
+	offset           int64  // bytes parsed, always at the end of a line
+	mark             string // the bytes just before offset, to notice a rewritten file
+}
+
+const markLen = 64
+
+// readMark returns up to markLen bytes before offset.
+func readMark(f *os.File, offset int64) string {
+	n := min(int64(markLen), offset)
+	buf := make([]byte, n)
+	if _, err := f.ReadAt(buf, offset-n); err != nil {
+		return ""
+	}
+	return string(buf)
 }
 
 var (
@@ -92,7 +105,10 @@ func ReadSession(path string) (Session, error) {
 	cacheMu.Lock()
 	p := cache[path]
 	cacheMu.Unlock()
-	if p == nil || st.Size() < p.offset {
+	if p != nil && p.offset > 0 && (st.Size() < p.offset || readMark(f, p.offset) != p.mark) {
+		p = nil // the file was rewritten, not appended to
+	}
+	if p == nil {
 		// new, or the file was rewritten: start over
 		p = &parsed{
 			s:         Session{ID: strings.TrimSuffix(filepath.Base(path), ".jsonl"), Path: path},
@@ -119,6 +135,7 @@ func ReadSession(path string) (Session, error) {
 				p.s.apply(l, &p.aiTitle, &p.summary, p.openTools, p.touched)
 			}
 		}
+		p.mark = readMark(f, p.offset)
 		cacheMu.Lock()
 		cache[path] = p
 		cacheDirty = true
@@ -332,6 +349,7 @@ func Explain(claudeDir string, since time.Time) []Hidden {
 // savedParse is one file's parsed state as kept on disk between runs.
 type savedParse struct {
 	Offset    int64           `json:"offset"`
+	Mark      string          `json:"mark"`
 	Session   Session         `json:"session"`
 	AITitle   string          `json:"ai_title,omitempty"`
 	Summary   string          `json:"summary,omitempty"`
@@ -356,7 +374,7 @@ func LoadCache(path string) {
 		if _, have := cache[file]; have {
 			continue
 		}
-		p := &parsed{s: v.Session, aiTitle: v.AITitle, summary: v.Summary, openTools: v.OpenTools, touched: v.Touched, offset: v.Offset}
+		p := &parsed{s: v.Session, aiTitle: v.AITitle, summary: v.Summary, openTools: v.OpenTools, touched: v.Touched, offset: v.Offset, mark: v.Mark}
 		if p.openTools == nil {
 			p.openTools = map[string]bool{}
 		}
@@ -380,7 +398,7 @@ func SaveCache(path string, write func(string, []byte) error) error {
 		if _, err := os.Stat(file); err != nil {
 			continue
 		}
-		saved[file] = savedParse{Offset: p.offset, Session: p.s, AITitle: p.aiTitle, Summary: p.summary, OpenTools: p.openTools, Touched: p.touched}
+		saved[file] = savedParse{Offset: p.offset, Mark: p.mark, Session: p.s, AITitle: p.aiTitle, Summary: p.summary, OpenTools: p.openTools, Touched: p.touched}
 	}
 	cacheDirty = false
 	cacheMu.Unlock()
