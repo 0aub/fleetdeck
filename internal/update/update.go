@@ -244,3 +244,35 @@ func swap(next, exe string) error {
 	}
 	return nil
 }
+
+// FromFile installs the program at src in place of exe, after checking that
+// it runs and says it is fleetdeck. It returns the version src reports.
+// Use it to install a build you were sent by hand.
+func FromFile(src, exe string) (string, error) {
+	out, err := exec.Command(src, "version").Output()
+	version := strings.TrimSpace(string(out))
+	if err != nil || !strings.HasPrefix(version, "fleetdeck ") {
+		return "", fmt.Errorf("%s doesn't run as fleetdeck on this machine (wrong file, or built for another system?)", src)
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return "", err
+	}
+	defer in.Close()
+	tmp, err := os.CreateTemp(filepath.Dir(exe), ".fleetdeck-new-")
+	if err != nil {
+		return "", fmt.Errorf("can't write next to %s: %v", exe, err)
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := io.Copy(tmp, in); err != nil {
+		tmp.Close()
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+	if err := os.Chmod(tmp.Name(), 0o755); err != nil {
+		return "", err
+	}
+	return strings.TrimPrefix(version, "fleetdeck "), swap(tmp.Name(), exe)
+}

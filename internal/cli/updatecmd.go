@@ -17,6 +17,18 @@ func cmdUpdate(args []string) error {
 	if err != nil {
 		return err
 	}
+	// the path to this program, read before it is replaced: afterwards the
+	// running process only knows the old, removed file
+	self := launch.Self()
+	if src := opts["from"]; src != "" {
+		v, err := update.FromFile(src, self)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("  %s installed %s (was %s)\n", ui.Fg(ui.Green, "✓"), v, Version)
+		restartDaemon(self)
+		return nil
+	}
 	if opts["check"] != "" {
 		tag, err := update.Latest()
 		if err != nil {
@@ -30,7 +42,7 @@ func cmdUpdate(args []string) error {
 		return nil
 	}
 	sp := ui.StartSpinner("checking for a new release …")
-	tag, err := update.To(launch.Self(), Version)
+	tag, err := update.To(self, Version)
 	switch {
 	case errors.Is(err, update.ErrUpToDate):
 		sp.Done(true, "you have the latest ("+Version+")")
@@ -40,14 +52,22 @@ func cmdUpdate(args []string) error {
 		return err
 	}
 	sp.Done(true, "updated "+Version+" → "+tag)
-	if _, running := daemon.Running(); running {
-		if _, err := daemon.Stop(); err == nil {
-			if _, err := daemon.Start(launch.Self()); err == nil {
-				fmt.Println(ui.Dim("  restarted the daemon on the new version"))
-			}
+	restartDaemon(self)
+	return nil
+}
+
+// restartDaemon moves a running daemon onto the new program.
+func restartDaemon(self string) {
+	if _, running := daemon.Running(); !running {
+		return
+	}
+	if _, err := daemon.Stop(); err == nil {
+		if _, err := daemon.Start(self); err != nil {
+			fmt.Println(ui.Fg(ui.Red, "  couldn't restart the daemon: "+err.Error()+" (fleetdeck daemon start)"))
+		} else {
+			fmt.Println(ui.Dim("  restarted the daemon on the new version"))
 		}
 	}
-	return nil
 }
 
 // removeOldBinary deletes the copy a Windows update leaves behind.
