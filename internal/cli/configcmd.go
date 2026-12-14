@@ -57,7 +57,7 @@ func cmdConfig(args []string) error {
 		if err != nil || n < 1 || n > 90 {
 			return usagef("recent-days is a number from 1 to 90")
 		}
-		cfg.RecentDays = n
+		cfg.RecentDays, cfg.RecentDaysSet = n, true
 	case "launch":
 		if val != config.LaunchTabs && val != config.LaunchBackground {
 			return usagef("launch is %q (a terminal tab per session) or %q (Claude Code background sessions)", config.LaunchTabs, config.LaunchBackground)

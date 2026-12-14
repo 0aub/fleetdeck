@@ -8,7 +8,7 @@ func TestLoadSaveRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Sharing != ShareFull || c.RecentDays != 3 || c.Machine == "" {
+	if c.Sharing != ShareFull || c.RecentDays != DefaultRecentDays || c.Machine == "" {
 		t.Fatalf("bad defaults: %+v", c)
 	}
 	c.Hub = "you/fleet-hub"

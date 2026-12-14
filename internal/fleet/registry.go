@@ -31,6 +31,39 @@ type Managed struct {
 // sessions.json next to the config.
 type Registry struct {
 	Sessions []Managed `json:"sessions"`
+	// Archived lists session ids hidden from the board on this machine.
+	Archived []string `json:"archived,omitempty"`
+}
+
+// IsArchived reports whether the session is hidden from the board.
+func (r *Registry) IsArchived(id string) bool {
+	for _, a := range r.Archived {
+		if a == id {
+			return true
+		}
+	}
+	return false
+}
+
+// SetArchived hides a session from the board, or shows it again.
+func (r *Registry) SetArchived(id string, on bool) {
+	out := r.Archived[:0]
+	for _, a := range r.Archived {
+		if a != id {
+			out = append(out, a)
+		}
+	}
+	if on {
+		out = append(out, id)
+	}
+	r.Archived = out
+}
+
+// MarkArchived sets Archived on the entries this machine has hidden.
+func (r *Registry) MarkArchived(entries []Entry) {
+	for i := range entries {
+		entries[i].Archived = r.IsArchived(entries[i].ID)
+	}
 }
 
 func registryPath() string { return filepath.Join(config.Dir(), "sessions.json") }

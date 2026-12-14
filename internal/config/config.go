@@ -30,6 +30,9 @@ type Config struct {
 	ProjectColors map[string]string `json:"project_colors,omitempty"`
 	// RecentDays limits discovery to sessions active in the last N days.
 	RecentDays int `json:"recent_days"`
+	// RecentDaysSet means the user chose RecentDays; otherwise a new
+	// default replaces the old one.
+	RecentDaysSet bool `json:"recent_days_set,omitempty"`
 
 	// Launch is how managed sessions are opened: LaunchTabs (a terminal tab
 	// per session, with Remote Control) or LaunchBackground (Claude Code's
@@ -89,6 +92,9 @@ func ClaudeDir() string {
 func Path() string { return filepath.Join(Dir(), "config.json") }
 
 // Default returns the settings a new machine starts with.
+// DefaultRecentDays is how far back closed sessions are listed.
+const DefaultRecentDays = 30
+
 func Default() Config {
 	host, _ := os.Hostname()
 	host = strings.ToLower(strings.TrimSpace(host))
@@ -98,7 +104,7 @@ func Default() Config {
 	if host == "" {
 		host = "this-machine"
 	}
-	return Config{Machine: host, Sharing: ShareFull, RecentDays: 3, ProjectColors: map[string]string{},
+	return Config{Machine: host, Sharing: ShareFull, RecentDays: DefaultRecentDays, ProjectColors: map[string]string{},
 		Launch: LaunchTabs, RestoreMessage: DefaultRestoreMessage, TerminalWindow: "fleetdeck"}
 }
 
@@ -121,8 +127,8 @@ func Load() (Config, error) {
 	if c.Sharing != ShareStatus {
 		c.Sharing = ShareFull
 	}
-	if c.RecentDays <= 0 {
-		c.RecentDays = 3
+	if c.RecentDays <= 0 || (!c.RecentDaysSet && c.RecentDays == 3) { // 3 was the old default
+		c.RecentDays = DefaultRecentDays
 	}
 	if c.Launch != LaunchBackground {
 		c.Launch = LaunchTabs

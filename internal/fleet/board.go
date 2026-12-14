@@ -25,7 +25,9 @@ type Entry struct {
 	Title   string   `json:"title,omitempty"`
 	// Renamed means the user gave the session a name in Claude Code
 	// (/rename), a strong hint they care about it.
-	Renamed      bool      `json:"renamed,omitempty"`
+	Renamed bool `json:"renamed,omitempty"`
+	// Archived means hidden on this machine's board (never shared).
+	Archived     bool      `json:"-"`
 	LastReply    string    `json:"last_reply,omitempty"`
 	LastActivity time.Time `json:"last_activity"`
 	Cwd          string    `json:"cwd,omitempty"`
@@ -245,4 +247,72 @@ func newestTranscriptIn(claudeDir, cwd string) string {
 		}
 	}
 	return newest
+}
+
+// SectionKind says what a board section holds.
+type SectionKind int
+
+const (
+	SectionWaiting SectionKind = iota
+	SectionProject
+	SectionClosed
+	SectionArchived
+)
+
+// Section is one block of the board.
+type Section struct {
+	Kind    SectionKind
+	Title   string
+	Color   string // the project color for SectionProject
+	Entries []Entry
+}
+
+// Sections orders the board: sessions waiting for you, then one block per
+// project (open sessions and the sessions you manage), then closed
+// sessions you don't manage, newest first. Archived sessions come last, and
+// only when showArchived is set.
+func Sections(entries []Entry, showArchived bool) []Section {
+	var waiting, closed, archived, rest []Entry
+	for _, e := range entries {
+		switch {
+		case e.Archived:
+			archived = append(archived, e)
+		case e.State == Waiting:
+			waiting = append(waiting, e)
+		case e.State == Stopped && !e.Managed:
+			closed = append(closed, e)
+		default:
+			rest = append(rest, e)
+		}
+	}
+	var out []Section
+	if len(waiting) > 0 {
+		out = append(out, Section{Kind: SectionWaiting, Title: "WAITING FOR YOU", Entries: waiting})
+	}
+	for _, g := range Groups(rest) {
+		out = append(out, Section{Kind: SectionProject, Title: g.Project, Color: g.Color, Entries: g.Entries})
+	}
+	newest := func(list []Entry) {
+		sort.SliceStable(list, func(i, j int) bool { return list[i].LastActivity.After(list[j].LastActivity) })
+	}
+	if len(closed) > 0 {
+		newest(closed)
+		out = append(out, Section{Kind: SectionClosed, Title: "CLOSED", Entries: closed})
+	}
+	if showArchived && len(archived) > 0 {
+		newest(archived)
+		out = append(out, Section{Kind: SectionArchived, Title: "ARCHIVED", Entries: archived})
+	}
+	return out
+}
+
+// CountArchived counts the hidden entries.
+func CountArchived(entries []Entry) int {
+	n := 0
+	for _, e := range entries {
+		if e.Archived {
+			n++
+		}
+	}
+	return n
 }

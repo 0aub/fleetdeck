@@ -92,3 +92,12 @@ func (s State) Rank() int {
 		return 4
 	}
 }
+
+// Label is the word shown for a state. A session with no process is shown
+// as "closed": it can be reopened, nothing is lost.
+func (s State) Label() string {
+	if s == Stopped {
+		return "closed"
+	}
+	return string(s)
+}
