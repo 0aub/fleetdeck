@@ -126,6 +126,9 @@ func taglineLine(width int, version string) string {
 	if width < fullBannerCols {
 		left = "see and steer your Claude Code sessions"
 	}
+	if len([]rune(left))+2+len(version) > width {
+		left = "  see and steer your Claude Code sessions"
+	}
 	gap := bw - len([]rune(left)) - len(version)
 	if gap < 2 {
 		gap = 2
