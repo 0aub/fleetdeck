@@ -27,6 +27,10 @@ It is written by [fleetdeck](https://github.com/0aub/fleetdeck); keep it private
 - Each machine publishes its own **status/<machine>** branch.
 - **CONTROLLER.md** tells a Claude chat how to read the board and send requests.
 - **controllers.json** says which chat may reach which sessions.
+
+GitHub shows "had recent pushes" with a "Compare & pull request" button for
+the board and status branches. Ignore it: those branches hold live data that
+fleetdeck replaces every minute, and are never merged.
 `
 
 // ControllerGuide is CONTROLLER.md: the instructions a Claude chat follows
