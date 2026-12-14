@@ -99,7 +99,13 @@ with it, a chat can read the board but can't steer sessions.
 
 ## Using it
 
+Run `fleetdeck` on its own to open the interactive screen: move with the
+arrow keys, Enter opens a session's whole latest reply, and single keys act
+on the selected session (`m` message, `n` nudge, `r` restart, `s` stop or
+start). The activity panel shows every request as it happens, and who sent it.
+
 ```sh
+fleetdeck                           # the interactive screen
 fleetdeck status                    # the board
 fleetdeck watch                     # the board, kept open
 fleetdeck dashboard                 # the board in your browser
