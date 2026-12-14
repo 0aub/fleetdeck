@@ -68,10 +68,8 @@ func (s State) Color() ui.RGB {
 		return ui.Green
 	case Waiting:
 		return ui.Yellow
-	case Stopped:
-		return ui.Red
-	case Offline:
-		return ui.OffGray
+	case Stopped, Offline:
+		return ui.OffGray // closed is normal, not an error
 	default:
 		return ui.Muted
 	}
