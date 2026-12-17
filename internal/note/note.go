@@ -21,7 +21,7 @@ import (
 
 // StaleAfter is how long a session may keep working after its last note
 // before the note counts as stale.
-const StaleAfter = 30 * time.Minute
+const StaleAfter = 2 * time.Hour
 
 // MaxLine is the longest a note line may be, in characters.
 const MaxLine = 160
