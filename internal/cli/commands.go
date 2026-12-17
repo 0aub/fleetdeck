@@ -333,6 +333,9 @@ func cmdColor(args []string) error {
 		return err
 	}
 	cfg.ProjectColors[args[0]] = hex
+	if !cfg.PinnedColors()[args[0]] {
+		cfg.Pinned = append(cfg.Pinned, args[0])
+	}
 	if err := cfg.Save(); err != nil {
 		return err
 	}

@@ -29,6 +29,9 @@ type Config struct {
 	// ProjectColors maps a project name to its color, "#RRGGBB". Colors are
 	// handed out on first sight and kept, so a project keeps its color.
 	ProjectColors map[string]string `json:"project_colors,omitempty"`
+	// Pinned lists projects whose color you chose yourself; they keep it
+	// when two projects would share one.
+	Pinned []string `json:"pinned_colors,omitempty"`
 	// RecentDays limits discovery to sessions active in the last N days.
 	RecentDays int `json:"recent_days"`
 	// RecentDaysSet means the user chose RecentDays; otherwise a new
@@ -195,4 +198,13 @@ func (c Config) Location() *time.Location {
 		}
 	}
 	return time.Local
+}
+
+// PinnedColors is Pinned as a set.
+func (c Config) PinnedColors() map[string]bool {
+	m := map[string]bool{}
+	for _, p := range c.Pinned {
+		m[p] = true
+	}
+	return m
 }

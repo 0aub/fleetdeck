@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"github.com/0aub/fleetdeck/internal/note"
+	"github.com/0aub/fleetdeck/internal/ui"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -124,6 +125,17 @@ func Collect(cfg *config.Config, reg *Registry, now time.Time) ([]Entry, bool, e
 	var out []Entry
 	changed := false
 	repos := repoCache{}
+	// a child belongs to its lead's project unless you set one for it
+	leadProject := map[string]string{}
+	for _, m := range reg.Sessions {
+		if m.Parent == "" {
+			p := m.Project
+			if p == "" {
+				p = res.Of(m.Cwd)
+			}
+			leadProject[m.Name] = p
+		}
+	}
 	for _, s := range sessions {
 		e := Entry{
 			ID: s.ID, Machine: cfg.Machine, Title: s.Title, Cwd: s.Cwd, Renamed: s.CustomTitle != "",
@@ -133,6 +145,9 @@ func Collect(cfg *config.Config, reg *Registry, now time.Time) ([]Entry, bool, e
 			e.Name, e.Managed = m.Name, true
 			e.Project = m.Project
 			e.Parent = m.Parent
+			if e.Project == "" && m.Parent != "" {
+				e.Project = leadProject[m.Parent]
+			}
 		} else {
 			e.Name = names.take(s)
 		}
@@ -140,8 +155,6 @@ func Collect(cfg *config.Config, reg *Registry, now time.Time) ([]Entry, bool, e
 			e.Project = res.Of(s.Cwd)
 		}
 		e.Touches = res.Touches(e.Project, s.Touched)
-		c, isNew := ColorFor(cfg.ProjectColors, e.Project)
-		e.Color, changed = c.String(), changed || isNew
 		e.State = Infer(s, running.IsRunning(s, newest[filepath.Clean(s.Cwd)] == s.ID), now)
 		if s.Cwd != "" {
 			e.Repo = repos.of(s.Cwd)
@@ -152,7 +165,27 @@ func Collect(cfg *config.Config, reg *Registry, now time.Time) ([]Entry, bool, e
 		}
 		out = append(out, e)
 	}
+	changed = AssignColors(cfg.ProjectColors, ActiveProjects(out), cfg.PinnedColors())
+	for i := range out {
+		if c, ok := cfg.ProjectColors[out[i].Project]; ok {
+			out[i].Color = c
+		} else {
+			out[i].Color = ui.Muted.String()
+		}
+	}
 	return out, changed, nil
+}
+
+// ActiveProjects are the projects that need a color of their own: those
+// with a managed session or one that is running.
+func ActiveProjects(entries []Entry) []string {
+	var out []string
+	for _, e := range entries {
+		if e.Managed || e.State == Working || e.State == Waiting || e.State == Idle {
+			out = append(out, e.Project)
+		}
+	}
+	return out
 }
 
 // findTranscript finds a conversation file by id in any project folder.

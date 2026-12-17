@@ -80,12 +80,21 @@ func Round(cfg *config.Config, reg *fleet.Registry, version string, opts Options
 		return rep, err
 	}
 
-	// project colors: the hub's win, new ones are added to the hub
+	// project colors: the hub's win, new ones are added to the hub, and no
+	// two active projects on any machine share one
 	merged, needsUpdate := hub.MergeColors(cfg.ProjectColors, hub.Colors(h.Dir))
+	active := fleet.ActiveProjects(entries)
+	for _, r := range LoadCache().Remotes {
+		if r.Machine.Name != cfg.Machine {
+			active = append(active, fleet.ActiveProjects(r.Sessions)...)
+		}
+	}
+	if fleet.AssignColors(merged, active, cfg.PinnedColors()) {
+		needsUpdate = true
+	}
 	if needsUpdate {
-		if err := h.Commit("Add project colors", func(dir string) error {
-			m, _ := hub.MergeColors(cfg.ProjectColors, hub.Colors(dir))
-			return hub.WriteColors(dir, m)
+		if err := h.Commit("Update project colors", func(dir string) error {
+			return hub.WriteColors(dir, merged)
 		}); err != nil {
 			return rep, err
 		}

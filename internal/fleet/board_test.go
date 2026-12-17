@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -143,5 +144,41 @@ func TestRepoName(t *testing.T) {
 		if got := RepoName(in); got != want {
 			t.Errorf("RepoName(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestAssignColorsUnique(t *testing.T) {
+	colors := map[string]string{"a": Palette[0], "b": Palette[0], "old": Palette[1], "c": Palette[2]}
+	if !AssignColors(colors, []string{"b", "a", "c", "a"}, nil) {
+		t.Fatal("a duplicate was not fixed")
+	}
+	if colors["a"] != Palette[0] || colors["b"] == Palette[0] || colors["c"] != Palette[2] {
+		t.Fatalf("a keeps its color, b moves, c stays: %v", colors)
+	}
+	if colors["b"] != Palette[1] {
+		t.Fatalf("an inactive project blocked a color: %v", colors)
+	}
+	if AssignColors(colors, []string{"a", "b", "c"}, nil) {
+		t.Fatal("a second pass changed colors")
+	}
+	// a pinned project keeps its color over one that sorts first
+	colors = map[string]string{"a": "#111111", "z": "#111111"}
+	AssignColors(colors, []string{"a", "z"}, map[string]bool{"z": true})
+	if colors["z"] != "#111111" || colors["a"] == "#111111" {
+		t.Fatalf("pinned lost: %v", colors)
+	}
+	// more projects than the palette still get distinct colors
+	colors = map[string]string{}
+	var many []string
+	for i := 0; i < len(Palette)+8; i++ {
+		many = append(many, fmt.Sprintf("p%02d", i))
+	}
+	AssignColors(colors, many, nil)
+	seen := map[string]bool{}
+	for _, p := range many {
+		if seen[colors[p]] {
+			t.Fatalf("repeated color %s", colors[p])
+		}
+		seen[colors[p]] = true
 	}
 }

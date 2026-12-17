@@ -42,7 +42,9 @@ func TestTwoMachinesShareOneBoard(t *testing.T) {
 
 	for _, m := range []string{"alpha", "beta"} {
 		cfg := machine(t, root, m, hubPath, "work on "+m)
-		rep, err := Round(&cfg, &fleet.Registry{}, "test", Options{})
+		reg := &fleet.Registry{Sessions: []fleet.Managed{{Name: "work-on-" + m, ID: "11111111-1111-1111-1111-11111111111" + m[:1],
+			Cwd: filepath.Join(root, m, "code", "app")}}}
+		rep, err := Round(&cfg, reg, "test", Options{})
 		if err != nil {
 			t.Fatalf("%s: %v", m, err)
 		}
@@ -50,7 +52,7 @@ func TestTwoMachinesShareOneBoard(t *testing.T) {
 			t.Fatalf("%s: first round should publish: %+v", m, rep)
 		}
 		// a second round with nothing new publishes nothing
-		rep2, err := Round(&cfg, &fleet.Registry{}, "test", Options{})
+		rep2, err := Round(&cfg, reg, "test", Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
