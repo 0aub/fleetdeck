@@ -58,7 +58,7 @@ func cmdConfig(args []string) error {
 		if val == "local" {
 			val = ""
 		} else if _, err := time.LoadLocation(val); err != nil {
-			return usagef("time-zone is a zone name like Europe/London or Europe/London, or local")
+			return usagef("time-zone is a zone name like Europe/London or America/New_York, or local")
 		}
 		cfg.TimeZone = val
 	case "recent-days":

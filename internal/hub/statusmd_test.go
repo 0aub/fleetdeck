@@ -10,8 +10,8 @@ import (
 )
 
 func TestStatusMarkdown(t *testing.T) {
-	london := time.FixedZone("AST", 3*3600)
-	now := time.Date(2026, 12, 17, 16, 43, 0, 0, time.UTC) // 19:43 in London
+	plus3 := time.FixedZone("UTC+3", 3*3600)
+	now := time.Date(2026, 12, 17, 16, 43, 0, 0, time.UTC) // 19:43 at UTC+3
 	remotes := []Remote{
 		{Machine: Machine{Name: "desk", Updated: now}, Sessions: []fleet.Entry{
 			{Name: "web-api", Managed: true, Parent: "web-review", Machine: "desk", Project: "my-app", Repo: "acme/my-app", State: fleet.Working,
@@ -27,7 +27,7 @@ func TestStatusMarkdown(t *testing.T) {
 			{Name: "billing", Managed: true, Machine: "laptop", Project: "billing", State: fleet.Idle},
 		}},
 	}
-	md, key := StatusMarkdown(remotes, now, london)
+	md, key := StatusMarkdown(remotes, now, plus3)
 	for _, want := range []string{
 		"Times are UTC+3.",
 		"Disconnected: laptop (silent since 17 Dec 18:43 UTC+3).",
@@ -51,22 +51,22 @@ func TestStatusMarkdown(t *testing.T) {
 	// times, working/idle flips and replies alone are not news
 	remotes[1].Sessions[0].State = fleet.Working
 	remotes[0].Sessions[1].LastReply = "Something else entirely."
-	if _, k2 := StatusMarkdown(remotes, now.Add(time.Minute), london); k2 != key {
+	if _, k2 := StatusMarkdown(remotes, now.Add(time.Minute), plus3); k2 != key {
 		t.Error("key changed without news")
 	}
 	// starting or stopping to wait on you is
 	remotes[0].Sessions[1].State = fleet.Idle
-	if _, k3 := StatusMarkdown(remotes, now, london); k3 == key {
+	if _, k3 := StatusMarkdown(remotes, now, plus3); k3 == key {
 		t.Error("key unchanged after waiting ended")
 	}
 	remotes[0].Sessions[1].State = fleet.Waiting
 	remotes[0].Sessions[1].Note.Needs = "nothing"
-	if _, k4 := StatusMarkdown(remotes, now, london); k4 == key {
+	if _, k4 := StatusMarkdown(remotes, now, plus3); k4 == key {
 		t.Error("key unchanged after a note changed")
 	}
 
 	// one machine: no machine lines
-	one, _ := StatusMarkdown(remotes[:1], now, london)
+	one, _ := StatusMarkdown(remotes[:1], now, plus3)
 	if strings.Contains(one, "- machine:") {
 		t.Error("machine line with a single machine")
 	}
@@ -84,13 +84,13 @@ func TestChildListedUnderLeadsProject(t *testing.T) {
 }
 
 func TestStampUsesRealClock(t *testing.T) {
-	london, err := time.LoadLocation("Europe/London")
+	plus3, err := time.LoadLocation("Europe/Istanbul")
 	if err != nil {
 		t.Skip("no zone data")
 	}
 	now := time.Now()
-	want := now.In(london).Format("15:04") + " UTC+3"
-	if got := stamp(now, london); !strings.HasSuffix(got, want) {
+	want := now.In(plus3).Format("15:04") + " UTC+3"
+	if got := stamp(now, plus3); !strings.HasSuffix(got, want) {
 		t.Fatalf("stamp(now) = %q, want it to end in %q", got, want)
 	}
 }
