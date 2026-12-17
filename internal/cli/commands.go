@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"github.com/0aub/fleetdeck/internal/launch"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -163,6 +166,108 @@ func cmdRemove(args []string) error {
 	}
 	fmt.Printf("  %s %s is no longer managed. The conversation is kept (claude --resume %s).\n", ui.Fg(ui.Green, "✓"), m.Name, m.ID)
 	return nil
+}
+
+// cmdNew makes a new managed session in a folder, as a lead or under one,
+// and starts it.
+func cmdNew(args []string) error {
+	pos, opts, err := flags(args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 2 {
+		return usagef("usage: fleetdeck new NAME FOLDER [--under LEAD] [--project NAME] [--prompt TEXT]\n" +
+			"  Without --under, the new session is a lead. --project names its project when the folder's name isn't it.")
+	}
+	name, dir := pos[0], expandHome(pos[1])
+	if !nameOK(name) {
+		return usagef("a session name is letters, digits, - and _, like web-review")
+	}
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return fmt.Errorf("no folder at %s", dir)
+	}
+	reg, err := fleet.LoadRegistry()
+	if err != nil {
+		return err
+	}
+	if _, ok := reg.ByName(name); ok {
+		return fmt.Errorf("a managed session is already called %q", name)
+	}
+	lead := opts["under"]
+	if lead != "" {
+		l, ok := reg.ByName(lead)
+		if !ok {
+			return fmt.Errorf("no managed session is called %q", lead)
+		}
+		if l.Parent != "" {
+			return fmt.Errorf("%s is itself a child of %s; pick a lead", l.Name, l.Parent)
+		}
+	}
+	id, err := newSessionID()
+	if err != nil {
+		return err
+	}
+	if err := reg.Add(fleet.Managed{Name: name, ID: id, Cwd: dir, Parent: lead, Project: opts["project"], Added: time.Now()}); err != nil {
+		return err
+	}
+	if err := reg.Save(); err != nil {
+		return err
+	}
+	role := "a lead"
+	if lead != "" {
+		role = "under " + lead
+	}
+	fmt.Printf("  %s %s is a new managed session in %s, %s\n", ui.Fg(ui.Green, "✓"), ui.Bold(name), ui.Dim(dir), role)
+
+	st, err := loadState()
+	if err != nil {
+		return err
+	}
+	m, e, err := st.managedEntry(name)
+	if err != nil {
+		return err
+	}
+	if err := launch.Start(st.cfg, launchSession(m, e), opts["prompt"]); err != nil {
+		return err
+	}
+	fmt.Printf("  %s started %s\n", ui.Fg(ui.Green, "✓"), ui.Bold(name))
+	return nil
+}
+
+func expandHome(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, strings.TrimPrefix(p, "~"))
+		}
+	}
+	return p
+}
+
+func nameOK(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if !(r == '-' || r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+			return false
+		}
+	}
+	return true
+}
+
+// newSessionID makes a random (version 4) UUID for a new conversation.
+func newSessionID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }
 
 // cmdParent sets which lead a session works under, or makes it a lead.
