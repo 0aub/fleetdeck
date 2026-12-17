@@ -38,6 +38,7 @@ type tuiRow struct {
 	color  ui.RGB // section color
 	kind   fleet.SectionKind
 	entry  fleet.Entry
+	child  bool // on the map: a session under the lead above it
 }
 
 type tui struct {
@@ -58,6 +59,7 @@ type tui struct {
 	done    chan string
 
 	showArchived bool
+	sessionsPage bool     // the plain sessions list instead of the map
 	gone         []string // machines that stopped reporting, with how long ago
 }
 
@@ -129,7 +131,13 @@ func (t *tui) load() {
 	}
 	st.reg.MarkArchived(t.entries)
 	t.rows = nil
+	if !t.sessionsPage {
+		t.rows = mapRows(t.entries, t.showArchived)
+	}
 	for _, sec := range fleet.Sections(t.entries, t.showArchived) {
+		if !t.sessionsPage {
+			break
+		}
 		color := ui.Hex(sec.Color)
 		switch sec.Kind {
 		case fleet.SectionWaiting:
@@ -229,7 +237,10 @@ func (t *tui) key(k ui.Key) bool {
 		return false
 	case modeActivity:
 		switch {
-		case k.Name == "tab" || k.Name == "esc" || k.Rune == 'q':
+		case k.Name == "tab":
+			t.mode, t.scroll, t.sessionsPage = modeList, 0, false // round to the map
+			t.load()
+		case k.Name == "esc" || k.Rune == 'q':
 			t.mode, t.scroll = modeList, 0
 		case k.Name == "up":
 			t.scroll = max(0, t.scroll-1)
@@ -276,7 +287,12 @@ func (t *tui) key(k ui.Key) bool {
 			t.moveSel(10)
 			return false
 		case k.Name == "tab":
-			t.mode, t.scroll = modeActivity, 0
+			if t.sessionsPage {
+				t.mode, t.scroll = modeActivity, 0
+			} else {
+				t.sessionsPage = true
+				t.load()
+			}
 			return false
 		case k.Name == "enter" || k.Name == "right":
 			if _, ok := t.selected(); ok {
@@ -475,6 +491,9 @@ func (t *tui) header(w int) []string {
 
 func (t *tui) list(w, height int) []string {
 	if len(t.rows) == 0 {
+		if !t.sessionsPage {
+			return []string{"", ui.Dim("   No sessions on the map yet. Make a lead with `fleetdeck new`, or press tab for all sessions.")}
+		}
 		return []string{"", ui.Dim("   No sessions in the last few days. Start Claude Code anywhere and it shows up here.")}
 	}
 	sel := t.selIndex()
@@ -513,7 +532,11 @@ func (t *tui) list(w, height int) []string {
 		if i == sel {
 			pointer = ui.Fg(ui.AccentA, "▸ ")
 		}
-		name := ui.Pad(ui.Truncate(e.Name, 24), 24)
+		label := e.Name
+		if r.child {
+			label = "└ " + e.Name
+		}
+		name := ui.Pad(ui.Truncate(label, 24), 24)
 		if !e.Managed {
 			name = ui.Dim(name)
 		} else if i == sel {
@@ -525,13 +548,19 @@ func (t *tui) list(w, height int) []string {
 		}
 		cols += ui.Fg(stateRGB(e.State), ui.Pad(e.State.Label(), 12)) + " " + ui.Dim(ui.Pad(age(e.LastActivity, time.Now()), 4)) + "  "
 		rest := w - 1 - ui.VisibleWidth(cols)
-		detail := detailOf(e)
+		detail, needsYou := detailOf(e), false
+		if !t.sessionsPage {
+			detail, needsYou = mapDetail(e)
+		}
 		if r.kind == fleet.SectionClosed || r.kind == fleet.SectionArchived {
 			detail = e.Project + " · " + detail // these sections mix projects
 		}
-		if i == sel {
+		switch {
+		case needsYou:
+			detail = ui.Fg(ui.Yellow, detail)
+		case i == sel:
 			detail = ui.Fg(ui.Text, detail)
-		} else {
+		default:
 			detail = ui.Dim(detail)
 		}
 		out = append(out, cols+ui.Truncate(detail, max(0, rest)))
@@ -612,7 +641,7 @@ func wrapKeep(s string, width int) []string {
 // activity is the panel under the sessions: the newest requests, at most
 // maxLines lines.
 func (t *tui) activity(w, maxLines int) []string {
-	out := []string{"", ui.Fg(ui.Faint, strings.Repeat("─", w-1)), "  " + ui.Dim("ACTIVITY") + ui.Fg(ui.Faint, "  tab: all of it")}
+	out := []string{"", ui.Fg(ui.Faint, strings.Repeat("─", w-1)), "  " + ui.Dim("ACTIVITY") + ui.Fg(ui.Faint, "  "+t.activityHint())}
 	if len(t.results) == 0 {
 		return append(out, ui.Dim("  no requests yet: messages, nudges and restarts show here as they happen"))
 	}
@@ -717,13 +746,13 @@ func (t *tui) footer(w int) []string {
 	case modeDetail:
 		keys = " ↑↓ scroll · m message · n nudge · r restart · s stop/start · esc back"
 	case modeActivity:
-		keys = " ↑↓ scroll · tab or esc back"
+		keys = " activity · tab map · esc back · ↑↓ scroll"
 	default:
-		keys = " ↑↓ move · enter open · tab activity · m message · n nudge · r restart · s stop/start · a manage · x archive · h archived · q quit"
+		keys = " " + t.pageName() + " · ↑↓ move · enter open · m message · n nudge · r restart · s stop/start · a manage · x archive · h archived · q quit"
 	}
 	if ui.VisibleWidth(keys) > w-1 {
 		short := map[tuiMode]string{
-			modeList:   " ↑↓ move · enter open · tab activity · m msg · n nudge · r restart · s stop · a manage · x archive · q quit",
+			modeList:   " " + t.pageName() + " · ↑↓ move · enter open · m msg · n nudge · r restart · s stop · a manage · q quit",
 			modeDetail: " ↑↓ scroll · m msg · n nudge · r restart · s stop · esc back",
 		}[t.mode]
 		if short != "" {
@@ -731,6 +760,21 @@ func (t *tui) footer(w int) []string {
 		}
 	}
 	return []string{rule, ui.Truncate(status, w-1), ui.Dim(ui.Truncate(keys, w-1))}
+}
+
+// pageName is the page shown and what tab goes to next.
+func (t *tui) pageName() string {
+	if t.sessionsPage {
+		return "sessions · tab activity"
+	}
+	return "map · tab sessions"
+}
+
+func (t *tui) activityHint() string {
+	if t.sessionsPage {
+		return "tab: all of it"
+	}
+	return "tab twice: all of it"
 }
 
 // drawFull repaints the whole screen.

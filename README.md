@@ -53,7 +53,7 @@ fleetdeck
 |---|---|
 | `↑` `↓` | move between sessions |
 | `Enter` | open a session: its whole latest reply (`Esc` back) |
-| `Tab` | every request in full: who sent what, and whether it arrived |
+| `Tab` | next page: map, then all sessions, then activity (every request in full) |
 | `m` | type a message to the session |
 | `n` | nudge: tell it to read its messages and carry on |
 | `r` / `s` | restart / stop (or start a stopped one) |
@@ -61,7 +61,12 @@ fleetdeck
 | `x` | archive a closed session (`h` shows archived ones) |
 | `q` | quit |
 
-Sessions waiting for you come first. Each project has its own color.
+The app opens on the **map**: each project with its lead and the children
+under it, on every machine. Each row shows the session's own note: what it
+needs from you (in yellow), else what blocks it, else what it is doing.
+Running sessions that aren't on the map are listed under them. The
+sessions page puts sessions waiting for you first. Each project has its own
+color.
 
 ## From a Claude chat
 
