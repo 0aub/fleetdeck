@@ -54,12 +54,12 @@ func StatusMarkdown(remotes []Remote, now time.Time, loc *time.Location) (md, ke
 	leadProject := map[string]string{}
 	for _, it := range pending {
 		if it.e.Managed && it.e.Parent == "" {
-			leadProject[it.e.Machine+"\x00"+it.e.Name] = it.e.Project
+			leadProject[it.e.Name] = it.e.Project
 		}
 	}
 	for _, it := range pending {
 		p := it.e.Project
-		if lp, ok := leadProject[it.e.Machine+"\x00"+it.e.Parent]; ok && it.e.Parent != "" {
+		if lp, ok := leadProject[it.e.Parent]; ok && it.e.Parent != "" {
 			p = lp
 		}
 		byProject[p] = append(byProject[p], it)

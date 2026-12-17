@@ -198,20 +198,21 @@ func cmdNew(args []string) error {
 		return fmt.Errorf("a managed session is already called %q", name)
 	}
 	lead := opts["under"]
+	project := opts["project"]
 	if lead != "" {
-		l, ok := reg.ByName(lead)
-		if !ok {
-			return fmt.Errorf("no managed session is called %q", lead)
+		lp, err := findLead(reg, lead)
+		if err != nil {
+			return err
 		}
-		if l.Parent != "" {
-			return fmt.Errorf("%s is itself a child of %s; pick a lead", l.Name, l.Parent)
+		if project == "" {
+			project = lp
 		}
 	}
 	id, err := newSessionID()
 	if err != nil {
 		return err
 	}
-	if err := reg.Add(fleet.Managed{Name: name, ID: id, Cwd: dir, Parent: lead, Project: opts["project"], Added: time.Now()}); err != nil {
+	if err := reg.Add(fleet.Managed{Name: name, ID: id, Cwd: dir, Parent: lead, Project: project, Added: time.Now()}); err != nil {
 		return err
 	}
 	if err := reg.Save(); err != nil {
@@ -270,6 +271,33 @@ func newSessionID() (string, error) {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }
 
+// findLead finds a lead by name on this machine, or on another machine
+// through the hub, and returns its project.
+func findLead(reg *fleet.Registry, name string) (string, error) {
+	if l, ok := reg.ByName(name); ok {
+		if l.Parent != "" {
+			return "", fmt.Errorf("%s is itself a child of %s; pick a lead", l.Name, l.Parent)
+		}
+		return l.Project, nil // empty: Collect works it out from the lead's folder
+	}
+	for try := 0; try < 2; try++ {
+		for _, r := range syncer.LoadCache().Remotes {
+			for _, e := range r.Sessions {
+				if e.Name == name && e.Managed {
+					if e.Parent != "" {
+						return "", fmt.Errorf("%s (on %s) is itself a child of %s; pick a lead", e.Name, r.Machine.Name, e.Parent)
+					}
+					return e.Project, nil
+				}
+			}
+		}
+		if try == 0 {
+			quietSync() // not seen yet: fetch the other machines' sessions once
+		}
+	}
+	return "", fmt.Errorf("no managed session is called %q on this machine or on any machine on your hub", name)
+}
+
 // cmdParent sets which lead a session works under, or makes it a lead.
 func cmdParent(args []string) error {
 	if len(args) != 2 {
@@ -287,14 +315,15 @@ func cmdParent(args []string) error {
 	if lead == "none" || lead == "-" {
 		lead = ""
 	} else {
-		l, ok := reg.ByName(lead)
-		switch {
-		case !ok:
-			return fmt.Errorf("no managed session is called %q", lead)
-		case l.Name == m.Name:
+		if lead == m.Name {
 			return fmt.Errorf("a session can't be its own lead")
-		case l.Parent != "":
-			return fmt.Errorf("%s is itself a child of %s; pick a lead", l.Name, l.Parent)
+		}
+		lp, err := findLead(reg, lead)
+		if err != nil {
+			return err
+		}
+		if _, local := reg.ByName(lead); !local && m.Project == "" {
+			m.Project = lp // a lead on another machine: take its project now
 		}
 		for _, o := range reg.Sessions {
 			if o.Parent == m.Name {
