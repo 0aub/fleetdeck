@@ -415,7 +415,10 @@ func (t *tui) draw(out io.Writer) {
 	default:
 		// sessions first, using only the lines they need; activity fills
 		// the rest of the screen under them
-		const minActivity = 6
+		minActivity := 6
+		if len(t.results) == 0 {
+			minActivity = 4 // its title and "no requests yet" only
+		}
 		list := t.list(w, max(3, body-minActivity))
 		lines = append(lines, list...)
 		if room := body - len(list); room >= 4 {
@@ -497,6 +500,9 @@ func (t *tui) list(w, height int) []string {
 		return []string{"", ui.Dim("   No sessions in the last few days. Start Claude Code anywhere and it shows up here.")}
 	}
 	sel := t.selIndex()
+	if len(t.rows) > height {
+		height-- // keep the last line for the "↓ N more" hint, never over a row
+	}
 	if sel < t.top {
 		t.top = sel
 	}
@@ -566,7 +572,7 @@ func (t *tui) list(w, height int) []string {
 		out = append(out, cols+ui.Truncate(detail, max(0, rest)))
 	}
 	if hidden := countSessions(t.rows[min(len(t.rows), last+1):]); hidden > 0 && len(out) > 0 {
-		out[len(out)-1] = ui.Dim(fmt.Sprintf("  ↓ %d more %s", hidden, plural(hidden, "session", "sessions")))
+		out = append(out, ui.Dim(fmt.Sprintf("  ↓ %d more %s", hidden, plural(hidden, "session", "sessions"))))
 	}
 	return out
 }
