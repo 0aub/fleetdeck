@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/0aub/fleetdeck/internal/config"
 	"github.com/0aub/fleetdeck/internal/fleet"
@@ -22,6 +23,7 @@ func cmdConfig(args []string) error {
 		fmt.Printf("  %s%s\n", label("hub"), orDefault(cfg.Hub, "-"))
 		fmt.Printf("  %s%s\n", label("sharing"), cfg.Sharing)
 		fmt.Printf("  %s%d\n", label("recent-days"), cfg.RecentDays)
+		fmt.Printf("  %s%s\n", label("time-zone"), zoneName(cfg))
 		fmt.Printf("  %s%s\n", label("launch"), cfg.Launch)
 		fmt.Printf("  %s%s\n", label("claude-args"), orDefault(strings.Join(cfg.ClaudeArgs, " "), "-"))
 		fmt.Printf("  %s%s\n", label("claude"), orDefault(cfg.ClaudeBin, "from PATH"))
@@ -37,7 +39,7 @@ func cmdConfig(args []string) error {
 		return cmdColor(args[1:])
 	}
 	if len(args) != 2 {
-		return usagef(`usage: fleetdeck config [machine NAME | sharing full|status | recent-days N | launch tabs|background | claude-args "FLAGS" | claude PATH | claude-update on|off | color PROJECT COLOR]`)
+		return usagef(`usage: fleetdeck config [machine NAME | sharing full|status | recent-days N | time-zone ZONE | launch tabs|background | claude-args "FLAGS" | claude PATH | claude-update on|off | color PROJECT COLOR]`)
 	}
 	key, val := args[0], strings.TrimSpace(args[1])
 	switch key {
@@ -52,6 +54,13 @@ func cmdConfig(args []string) error {
 			return usagef("sharing is %q (state and latest replies) or %q (state only)", config.ShareFull, config.ShareStatus)
 		}
 		cfg.Sharing = val
+	case "time-zone":
+		if val == "local" {
+			val = ""
+		} else if _, err := time.LoadLocation(val); err != nil {
+			return usagef("time-zone is a zone name like Europe/London or Europe/London, or local")
+		}
+		cfg.TimeZone = val
 	case "recent-days":
 		n, err := strconv.Atoi(val)
 		if err != nil || n < 1 || n > 90 {
@@ -85,4 +94,11 @@ func cmdConfig(args []string) error {
 	}
 	fmt.Printf("  %s %s is now %s\n", ui.Fg(ui.Green, "✓"), key, ui.Bold(val))
 	return nil
+}
+
+func zoneName(cfg config.Config) string {
+	if cfg.TimeZone != "" {
+		return cfg.TimeZone
+	}
+	return "local (" + time.Now().Format("MST -07:00") + ")"
 }

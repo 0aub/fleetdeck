@@ -4,6 +4,7 @@ package main
 
 import (
 	"os"
+	_ "time/tzdata" // zone names work on Windows too (config time-zone)
 
 	"github.com/0aub/fleetdeck/internal/cli"
 )

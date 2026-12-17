@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Sharing modes: what this machine publishes to the hub.
@@ -33,6 +34,10 @@ type Config struct {
 	// RecentDaysSet means the user chose RecentDays; otherwise a new
 	// default replaces the old one.
 	RecentDaysSet bool `json:"recent_days_set,omitempty"`
+
+	// TimeZone is the IANA zone (like "Europe/London") for times in
+	// STATUS.md; empty means this machine's own zone.
+	TimeZone string `json:"time_zone,omitempty"`
 
 	// LinkFolder is the folder chats are linked to so they can use this
 	// computer's fleetdeck tools, as the desktop app shows its path.
@@ -179,4 +184,15 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// Location is where STATUS.md times are shown: TimeZone, or this machine's
+// zone when it is empty or unknown.
+func (c Config) Location() *time.Location {
+	if c.TimeZone != "" {
+		if loc, err := time.LoadLocation(c.TimeZone); err == nil {
+			return loc
+		}
+	}
+	return time.Local
 }

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/0aub/fleetdeck/internal/config"
 	"github.com/0aub/fleetdeck/internal/fleet"
@@ -45,7 +46,7 @@ func TestTwoMachinesShareOneBoard(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", m, err)
 		}
-		if !rep.PublishedStatus || !rep.PublishedBoard {
+		if !rep.PublishedStatus || !rep.PublishedBoard || !rep.PublishedNotes {
 			t.Fatalf("%s: first round should publish: %+v", m, rep)
 		}
 		// a second round with nothing new publishes nothing
@@ -53,7 +54,7 @@ func TestTwoMachinesShareOneBoard(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if rep2.PublishedStatus || rep2.PublishedBoard {
+		if rep2.PublishedStatus || rep2.PublishedBoard || rep2.PublishedNotes {
 			t.Fatalf("%s: unchanged round should not publish: %+v", m, rep2)
 		}
 	}
@@ -68,9 +69,31 @@ func TestTwoMachinesShareOneBoard(t *testing.T) {
 		t.Fatalf("merge should add alpha's session: %+v", all)
 	}
 
+	// STATUS.md on main covers both machines
+	out, err := exec.Command("git", "--git-dir", hubPath, "show", "main:STATUS.md").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "Machines: alpha, beta.") {
+		t.Fatalf("STATUS.md on main: %v\n%s", err, out)
+	}
+
 	// both machines agree on the project's color through the hub
 	cfg, _ := config.Load()
 	if cfg.ProjectColors["app"] == "" {
 		t.Fatal("project color not shared")
+	}
+}
+
+func TestNotesDue(t *testing.T) {
+	now := time.Now()
+	if !NotesDue(state{}, "k", now) {
+		t.Fatal("first note not due")
+	}
+	if NotesDue(state{NotesKey: "k", NotesAt: now.Add(-time.Hour)}, "k", now) {
+		t.Fatal("no news but due")
+	}
+	if NotesDue(state{NotesKey: "a", NotesAt: now.Add(-time.Minute)}, "b", now) {
+		t.Fatal("due again within StatusEvery")
+	}
+	if !NotesDue(state{NotesKey: "a", NotesAt: now.Add(-6 * time.Minute)}, "b", now) {
+		t.Fatal("news after StatusEvery not due")
 	}
 }

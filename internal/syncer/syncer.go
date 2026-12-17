@@ -25,6 +25,10 @@ type state struct {
 	StatusAt   time.Time `json:"status_at"`
 	BoardHash  string    `json:"board_hash"`
 	BoardAt    time.Time `json:"board_at"`
+	// NotesKey and NotesAt are what STATUS.md last said and when it was
+	// committed.
+	NotesKey string    `json:"notes_key"`
+	NotesAt  time.Time `json:"notes_at"`
 }
 
 // Cache is what the last round read from the hub. `fleetdeck status` uses
@@ -38,6 +42,7 @@ type Cache struct {
 type Report struct {
 	PublishedStatus bool
 	PublishedBoard  bool
+	PublishedNotes  bool // STATUS.md was committed
 	Machines        int
 	Sessions        int
 	Entries         []fleet.Entry // this machine's sessions
@@ -131,6 +136,15 @@ func Round(cfg *config.Config, reg *fleet.Registry, version string, opts Options
 		rep.Sessions += len(r.Sessions)
 	}
 
+	if md, key := hub.StatusMarkdown(remotes, now, cfg.Location()); NotesDue(st, key, now) {
+		if err := h.Commit("Update "+hub.StatusPath, func(dir string) error {
+			return os.WriteFile(filepath.Join(dir, hub.StatusPath), []byte(md), 0o644)
+		}); err != nil {
+			return rep, err
+		}
+		st.NotesKey, st.NotesAt, rep.PublishedNotes = key, now, true
+	}
+
 	board, bhash := hub.BuildBoard(remotes, merged, now)
 	if bhash != st.BoardHash || now.Sub(st.BoardAt) >= hub.HeartbeatEvery {
 		if err := h.Publish(hub.BoardBranch, board, "Board"); err != nil {
@@ -140,6 +154,12 @@ func Round(cfg *config.Config, reg *fleet.Registry, version string, opts Options
 	}
 	saveState(st)
 	return rep, nil
+}
+
+// NotesDue reports whether STATUS.md should be committed: only when it
+// has news, and never twice within hub.StatusEvery.
+func NotesDue(st state, key string, now time.Time) bool {
+	return key != st.NotesKey && now.Sub(st.NotesAt) >= hub.StatusEvery
 }
 
 // LoadCache reads the last round's hub data. A missing cache is empty.
