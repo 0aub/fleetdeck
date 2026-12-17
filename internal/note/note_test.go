@@ -87,3 +87,14 @@ func TestPrepareExcludesOnce(t *testing.T) {
 		t.Fatalf("note shows in git status: %s", out)
 	}
 }
+
+func TestRoleInstructions(t *testing.T) {
+	child := RoleInstructions("worker", "lead-a")
+	lead := RoleInstructions("lead-a", "")
+	if !strings.Contains(child, `"lead-a"`) || !strings.Contains(child, "fleet_send") {
+		t.Fatal(child)
+	}
+	if !strings.Contains(lead, `child of lead-a`) || strings.Contains(lead, "—") || strings.Contains(child+lead, "\n") {
+		t.Fatal(lead)
+	}
+}

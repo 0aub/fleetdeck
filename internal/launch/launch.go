@@ -25,6 +25,8 @@ type Session struct {
 	ID    string
 	Cwd   string
 	Color string // tab color, "#RRGGBB"
+	// Parent is the lead this session works under; empty for a lead.
+	Parent string
 }
 
 // ErrRunning means the session already has a live process.
@@ -143,7 +145,8 @@ func noteArgs(s Session) []string {
 	if s.Cwd == "" {
 		return nil
 	}
-	return []string{"--append-system-prompt", note.Instructions(note.Path(s.Cwd, s.Name), s.Name)}
+	return []string{"--append-system-prompt",
+		note.Instructions(note.Path(s.Cwd, s.Name), s.Name) + " " + note.RoleInstructions(s.Name, s.Parent)}
 }
 
 func startBackground(cfg config.Config, s Session, prompt string) error {

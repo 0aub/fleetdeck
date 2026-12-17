@@ -72,6 +72,22 @@ func Instructions(path, name string) string {
 		"The folder stays out of git; never commit it.", name, path)
 }
 
+// RoleInstructions tell a session how it fits with the others: a child
+// reports to its lead; a session without a lead leads any children it has.
+// Both work through the fleetdeck tools (fleet_board, fleet_send).
+func RoleInstructions(name, parent string) string {
+	if parent != "" {
+		return fmt.Sprintf("Your role: you work under the lead session %q. Take your briefs from it. "+
+			"When you finish a task, get blocked, or need a decision, tell your lead first with fleet_send (to %q), "+
+			"and keep your status note current.", parent, parent)
+	}
+	return fmt.Sprintf("Your role: you are a lead. Sessions that fleet_board lists as \"child of %s\" work under you. "+
+		"Brief them clearly with fleet_send, review what they report, and keep the project's design and quality consistent. "+
+		"Decide small things yourself and record each decision where the project keeps them. "+
+		"Bring the person only what needs them: spending money, steps that can't be undone, legal or security risk, "+
+		"or a change to what users see, sign or pay.", name)
+}
+
 // Read reads a note. ok is false when there is no note yet.
 func Read(path string) (n Note, ok bool) {
 	st, err := os.Stat(path)
