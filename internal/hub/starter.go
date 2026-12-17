@@ -23,6 +23,8 @@ const hubReadme = `# fleetdeck hub
 This private repository connects your machines and your Claude chats.
 It is written by [fleetdeck](https://github.com/0aub/fleetdeck); keep it private.
 
+- **STATUS.md** holds every session's status note (doing, stuck, needs).
+  Whoever coordinates your sessions reads this file first.
 - The **board** branch shows every session on every machine: [board.md](../../blob/board/board.md)
 - Each machine publishes its own **status/<machine>** branch.
 - **CONTROLLER.md** tells a Claude chat how to read the board and send requests.
