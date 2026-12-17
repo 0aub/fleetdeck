@@ -72,6 +72,17 @@ func TestStatusMarkdown(t *testing.T) {
 	}
 }
 
+func TestChildListedUnderLeadsProject(t *testing.T) {
+	now := time.Now()
+	md, _ := StatusMarkdown([]Remote{{Machine: Machine{Name: "m", Updated: now}, Sessions: []fleet.Entry{
+		{Name: "ide-lead", Managed: true, Machine: "m", Project: "ide", State: fleet.Idle},
+		{Name: "api-worker", Managed: true, Parent: "ide-lead", Machine: "m", Project: "api", State: fleet.Idle},
+	}}}, now, time.UTC)
+	if !strings.Contains(md, "## ide\n\n### ide-lead\n") || !strings.Contains(md, "### api-worker\n- role: child of ide-lead") || strings.Contains(md, "\n## api\n") {
+		t.Fatalf("child not under its lead's project:\n%s", md)
+	}
+}
+
 func TestStampUsesRealClock(t *testing.T) {
 	london, err := time.LoadLocation("Europe/London")
 	if err != nil {

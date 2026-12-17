@@ -32,6 +32,7 @@ func StatusMarkdown(remotes []Remote, now time.Time, loc *time.Location) (md, ke
 		offline bool
 	}
 	byProject := map[string][]item{}
+	var pending []item
 	var machines []string
 	var gone []string
 	var k strings.Builder
@@ -46,8 +47,22 @@ func StatusMarkdown(remotes []Remote, now time.Time, loc *time.Location) (md, ke
 			if !(e.Managed || e.Note != nil || e.State == fleet.Working || e.State == fleet.Waiting || e.State == fleet.Idle) {
 				continue
 			}
-			byProject[e.Project] = append(byProject[e.Project], item{e, off})
+			pending = append(pending, item{e, off})
 		}
+	}
+	// a child is listed in its lead's project, wherever its folder is
+	leadProject := map[string]string{}
+	for _, it := range pending {
+		if it.e.Managed && it.e.Parent == "" {
+			leadProject[it.e.Machine+"\x00"+it.e.Name] = it.e.Project
+		}
+	}
+	for _, it := range pending {
+		p := it.e.Project
+		if lp, ok := leadProject[it.e.Machine+"\x00"+it.e.Parent]; ok && it.e.Parent != "" {
+			p = lp
+		}
+		byProject[p] = append(byProject[p], it)
 	}
 	sort.Strings(machines)
 	sort.Strings(gone)
