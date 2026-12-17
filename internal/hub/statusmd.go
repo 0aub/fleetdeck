@@ -55,7 +55,7 @@ func StatusMarkdown(remotes []Remote, now time.Time, loc *time.Location) (md, ke
 
 	var b strings.Builder
 	b.WriteString("# Session status\n\n")
-	b.WriteString("Written by fleetdeck when a session's note changes, at most every 5 minutes.\n")
+	b.WriteString("Written by fleetdeck when a note changes or a session starts or stops waiting on you, at most every 5 minutes.\n")
 	fmt.Fprintf(&b, "Times are %s. A session's state is as of that write.\n\n", zoneLabel(now, loc))
 	if len(machines) > 0 {
 		fmt.Fprintf(&b, "Machines: %s.\n", strings.Join(machines, ", "))
@@ -72,29 +72,40 @@ func StatusMarkdown(remotes []Remote, now time.Time, loc *time.Location) (md, ke
 	if len(projects) == 0 {
 		b.WriteString("\nNo sessions yet.\n")
 	}
+	many := len(machines) > 1
 	for _, p := range projects {
 		items := byProject[p]
-		sort.SliceStable(items, func(i, j int) bool {
-			if items[i].e.Managed != items[j].e.Managed {
-				return items[i].e.Managed
-			}
-			return items[i].e.Name < items[j].e.Name
-		})
+		sort.SliceStable(items, func(i, j int) bool { return less(items[i].e, items[j].e) })
 		fmt.Fprintf(&b, "\n## %s\n", p)
 		for _, it := range items {
 			e := it.e
-			state := e.State.Label()
-			if it.offline {
-				state = fleet.Offline.Label()
-			}
 			fmt.Fprintf(&b, "\n### %s\n", e.Name)
-			fmt.Fprintf(&b, "- state: %s, on %s\n", state, e.Machine)
-			fmt.Fprintf(&k, "session %s/%s/%s", e.Machine, p, e.Name)
+			role := e.Role()
+			if role == "" {
+				role = "not managed by fleetdeck"
+			}
+			fmt.Fprintf(&b, "- role: %s\n", role)
+			if e.Repo != "" {
+				fmt.Fprintf(&b, "- repo: %s\n", e.Repo)
+			}
+			if many {
+				fmt.Fprintf(&b, "- machine: %s\n", e.Machine)
+			}
+			waiting := false
+			switch {
+			case it.offline:
+				fmt.Fprintf(&b, "- state: %s\n", fleet.Offline.Label())
+			case e.State == fleet.Waiting:
+				waiting = true
+				fmt.Fprintf(&b, "- state: waiting since %s\n", stamp(e.LastActivity, loc))
+			default:
+				fmt.Fprintf(&b, "- state: %s\n", e.State.Label())
+			}
+			fmt.Fprintf(&k, "session %s/%s/%s %q %q off=%v waiting=%v", e.Machine, p, e.Name, role, e.Repo, it.offline, waiting)
 			if n := e.Note; n != nil {
+				fmt.Fprintf(&b, "- updated: %s\n", stamp(n.Updated, loc))
 				if n.Stale {
-					fmt.Fprintf(&b, "- updated: %s, stale: it has worked since, so these lines may be out of date\n", stamp(n.Updated, loc))
-				} else {
-					fmt.Fprintf(&b, "- updated: %s\n", stamp(n.Updated, loc))
+					fmt.Fprintf(&b, "- stale: yes, last own update %s, worked since\n", stamp(n.Updated, loc))
 				}
 				fmt.Fprintf(&b, "- doing: %s\n", orNothing(n.Doing))
 				fmt.Fprintf(&b, "- stuck: %s\n", orNothing(n.Stuck))
@@ -103,7 +114,7 @@ func StatusMarkdown(remotes []Remote, now time.Time, loc *time.Location) (md, ke
 			} else if e.Managed {
 				b.WriteString("- note: none yet\n")
 			} else {
-				b.WriteString("- note: none (not started by fleetdeck)\n")
+				b.WriteString("- note: none\n")
 			}
 			if !e.StatusOnly {
 				if r := ShortReply(e.LastReply); r != "" {
@@ -135,6 +146,33 @@ func ShortReply(s string) string {
 		cut = cut[:i]
 	}
 	return strings.TrimRight(cut, " ,;:") + "…"
+}
+
+// less orders a project's sessions: each lead followed by its children,
+// then sessions fleetdeck doesn't manage, each group by name.
+func less(a, b fleet.Entry) bool {
+	ga, gb := group(a), group(b)
+	if ga != gb {
+		return ga < gb
+	}
+	ca, cb := a.Parent != "", b.Parent != ""
+	if ca != cb {
+		return !ca
+	}
+	return a.Name < b.Name
+}
+
+// group is the name a session sorts under: its lead's, its own if it is a
+// lead, and after every lead if it isn't managed.
+func group(e fleet.Entry) string {
+	switch {
+	case !e.Managed:
+		return "\uffff" + e.Name
+	case e.Parent != "":
+		return e.Parent
+	default:
+		return e.Name
+	}
 }
 
 func orNothing(s string) string {

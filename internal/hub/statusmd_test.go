@@ -11,15 +11,15 @@ import (
 
 func TestStatusMarkdown(t *testing.T) {
 	london := time.FixedZone("AST", 3*3600)
-	now := time.Date(2026, 12, 17, 18, 40, 0, 0, time.UTC)
-	up := now.Add(-10 * time.Minute)
+	now := time.Date(2026, 12, 17, 16, 43, 0, 0, time.UTC) // 19:43 in London
 	remotes := []Remote{
 		{Machine: Machine{Name: "desk", Updated: now}, Sessions: []fleet.Entry{
-			{Name: "web-review", Managed: true, Machine: "desk", Project: "my-app", State: fleet.Idle,
-				Note:      &note.Note{Doing: "reviewing the login page", Needs: "a yes to merge", Updated: up},
-				LastReply: "Review done. The **login** page passes; two small fixes are pushed and more text follows here."},
-			{Name: "web-api", Managed: true, Machine: "desk", Project: "my-app", State: fleet.Working,
-				Note: &note.Note{Doing: "old lines", Updated: up.Add(-2 * time.Hour), Stale: true}},
+			{Name: "web-api", Managed: true, Parent: "web-review", Machine: "desk", Project: "my-app", Repo: "acme/my-app", State: fleet.Working,
+				LastActivity: now, Note: &note.Note{Doing: "old lines", Updated: now.Add(-3 * time.Hour), Stale: true}},
+			{Name: "web-review", Managed: true, Machine: "desk", Project: "my-app", Repo: "acme/my-app", State: fleet.Waiting,
+				LastActivity: now.Add(-23 * time.Minute),
+				Note:         &note.Note{Doing: "reviewing the login page", Needs: "a yes to merge PR #12", Updated: now.Add(-11 * time.Minute)},
+				LastReply:    "Review done. The **login** page passes; two small fixes are pushed and more text follows here."},
 			{Name: "scratch", Machine: "desk", Project: "my-app", State: fleet.Stopped},
 			{Name: "notes-run", Machine: "desk", Project: "docs", State: fleet.Idle, StatusOnly: true, LastReply: "secret text"},
 		}},
@@ -30,39 +30,57 @@ func TestStatusMarkdown(t *testing.T) {
 	md, key := StatusMarkdown(remotes, now, london)
 	for _, want := range []string{
 		"Times are UTC+3.",
-		"Machines: desk, laptop.",
-		"Disconnected: laptop (silent since 17 Dec 20:40 UTC+3).",
-		"## my-app\n\n### web-api",
-		"- updated: 17 Dec 21:30 UTC+3\n- doing: reviewing the login page\n- stuck: nothing\n- needs from you: a yes to merge",
-		"- last reply: Review done.\n",
-		"stale: it has worked since",
-		"### billing\n- state: disconnected, on laptop\n- note: none yet",
-		"- note: none (not started by fleetdeck)",
+		"Disconnected: laptop (silent since 17 Dec 18:43 UTC+3).",
+		"## my-app\n\n### web-review\n- role: lead\n- repo: acme/my-app\n- machine: desk\n- state: waiting since 17 Dec 19:20 UTC+3\n- updated: 17 Dec 19:32 UTC+3\n- doing: reviewing the login page\n- stuck: nothing\n- needs from you: a yes to merge PR #12\n- last reply: Review done.\n",
+		"### web-api\n- role: child of web-review\n",
+		"- stale: yes, last own update 17 Dec 16:43 UTC+3, worked since\n",
+		"### billing\n- role: lead\n- machine: laptop\n- state: disconnected\n- note: none yet",
+		"### notes-run\n- role: not managed by fleetdeck\n- machine: desk\n- state: idle\n- note: none\n",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("missing %q in:\n%s", want, md)
 		}
 	}
-	if strings.Contains(md, "scratch") {
-		t.Error("a closed unmanaged session without a note is listed")
-	}
-	if strings.Contains(md, "secret text") {
-		t.Error("a status-only machine's reply text leaked")
+	if strings.Contains(md, "scratch") || strings.Contains(md, "secret text") {
+		t.Error("closed unmanaged session listed, or status-only reply leaked")
 	}
 	if strings.Contains(md, "—") || strings.Contains(md, "|") {
 		t.Error("em dash or table in STATUS.md")
 	}
 
-	// times, states and replies alone are not news
-	remotes[0].Sessions[0].State = fleet.Working
-	remotes[0].Sessions[0].LastReply = "Something else entirely."
+	// times, working/idle flips and replies alone are not news
+	remotes[1].Sessions[0].State = fleet.Working
+	remotes[0].Sessions[1].LastReply = "Something else entirely."
 	if _, k2 := StatusMarkdown(remotes, now.Add(time.Minute), london); k2 != key {
 		t.Error("key changed without news")
 	}
-	// a note line is
-	remotes[0].Sessions[0].Note.Needs = "nothing"
+	// starting or stopping to wait on you is
+	remotes[0].Sessions[1].State = fleet.Idle
 	if _, k3 := StatusMarkdown(remotes, now, london); k3 == key {
+		t.Error("key unchanged after waiting ended")
+	}
+	remotes[0].Sessions[1].State = fleet.Waiting
+	remotes[0].Sessions[1].Note.Needs = "nothing"
+	if _, k4 := StatusMarkdown(remotes, now, london); k4 == key {
 		t.Error("key unchanged after a note changed")
+	}
+
+	// one machine: no machine lines
+	one, _ := StatusMarkdown(remotes[:1], now, london)
+	if strings.Contains(one, "- machine:") {
+		t.Error("machine line with a single machine")
+	}
+}
+
+func TestStampUsesRealClock(t *testing.T) {
+	london, err := time.LoadLocation("Europe/London")
+	if err != nil {
+		t.Skip("no zone data")
+	}
+	now := time.Now()
+	want := now.In(london).Format("15:04") + " UTC+3"
+	if got := stamp(now, london); !strings.HasSuffix(got, want) {
+		t.Fatalf("stamp(now) = %q, want it to end in %q", got, want)
 	}
 }
 
