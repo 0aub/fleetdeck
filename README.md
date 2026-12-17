@@ -83,6 +83,37 @@ fleetdeck controller add reviewer "web-*"
 fleetdeck connect desktop --as reviewer
 ```
 
+### Status notes
+
+Every session fleetdeck starts keeps a short status note, so whoever
+coordinates your sessions (you, Claude Duet, any Claude chat with access to
+your hub) reads one file instead of transcripts. The note has three lines:
+
+```
+doing: what the session is doing now
+stuck: what blocks it, or nothing
+needs: what it needs from you, or nothing
+```
+
+- fleetdeck tells each session it starts to keep its note, through Claude
+  Code's `--append-system-prompt`. Nothing is added to your repos: notes
+  live in `.fleetdeck/notes/` in the session's folder, which fleetdeck adds
+  to the repo's local `.git/info/exclude`.
+- The daemon collects the notes from every machine into **`STATUS.md` on
+  your hub's main branch**: one section per project, each session with its
+  state, when its note was last updated, and the three lines. A session
+  that kept working more than 30 minutes after its last note is marked
+  **stale** instead of showing old lines as current.
+- STATUS.md is committed only when a note changes, and at most once every
+  5 minutes. It holds the three lines and at most the first sentence (100
+  characters) of a session's last reply; nothing at all of the reply when
+  `config sharing status` is set. Keep the hub private.
+- Times are in the machine's time zone, or `fleetdeck config time-zone
+  Europe/London`.
+
+Sessions that were already running pick up the note instructions the next
+time fleetdeck starts them: `fleetdeck restart NAME`.
+
 ### From your phone
 
 **Claude Duet, or the Code tab of the Claude app:** nothing to set up.
