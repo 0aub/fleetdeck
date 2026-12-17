@@ -484,7 +484,7 @@ func (t *tui) list(w, height int) []string {
 	if sel >= t.top+height {
 		t.top = sel - height + 1
 	}
-	if t.top > 0 && t.top < len(t.rows) && t.rows[t.top].header == "" && t.top > 0 && t.rows[t.top-1].header != "" && sel-t.top+1 < height {
+	if t.top > 0 && t.top < len(t.rows) && t.rows[t.top].header == "" && t.rows[t.top-1].header != "" && sel-t.top+1 < height {
 		t.top-- // show the section title above the first visible session
 	}
 	multi := false
