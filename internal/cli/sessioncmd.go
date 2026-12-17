@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/0aub/fleetdeck/internal/note"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -186,6 +187,7 @@ func cmdRunSession(args []string) error {
 	}
 	s := launch.Session{Name: m.Name, ID: m.ID, Cwd: m.Cwd}
 	prompt := launch.TakePrompt(m.ID)
+	note.Prepare(m.Cwd)
 	var limiter daemon.Limiter
 	for {
 		cmd := exec.Command(launch.ClaudeBin(cfg), launch.SessionArgs(cfg, s, prompt)...)

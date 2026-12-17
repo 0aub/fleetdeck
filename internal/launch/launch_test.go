@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/0aub/fleetdeck/internal/config"
@@ -51,5 +52,16 @@ func TestShellJoin(t *testing.T) {
 	want := `/usr/bin/fleetdeck run-session 'it'\''s here' ''`
 	if got != want {
 		t.Fatalf("got %s want %s", got, want)
+	}
+}
+
+func TestSessionArgsCarryNoteInstructions(t *testing.T) {
+	args := SessionArgs(config.Config{}, Session{Name: "web-review", ID: "0000", Cwd: "/w/app"}, "")
+	joined := strings.Join(args, "\x00")
+	if !strings.Contains(joined, "--append-system-prompt\x00") || !strings.Contains(joined, "/w/app/.fleetdeck/notes/web-review.md") {
+		t.Fatalf("no note instructions: %q", args)
+	}
+	if args := SessionArgs(config.Config{}, Session{Name: "x", ID: "0000"}, ""); strings.Contains(strings.Join(args, " "), "--append-system-prompt") {
+		t.Fatal("instructions without a folder")
 	}
 }

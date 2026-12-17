@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"github.com/0aub/fleetdeck/internal/note"
 	"os"
 	"path/filepath"
 	"sort"
@@ -32,6 +33,8 @@ type Entry struct {
 	LastActivity time.Time `json:"last_activity"`
 	Cwd          string    `json:"cwd,omitempty"`
 	StatusOnly   bool      `json:"status_only,omitempty"` // its machine shares states only, no text
+	// Note is the session's own status note, nil when it hasn't written one.
+	Note *note.Note `json:"note,omitempty"`
 }
 
 // Group is one project's sessions.
@@ -119,6 +122,12 @@ func Collect(cfg *config.Config, reg *Registry, now time.Time) ([]Entry, bool, e
 		c, isNew := ColorFor(cfg.ProjectColors, e.Project)
 		e.Color, changed = c.String(), changed || isNew
 		e.State = Infer(s, running.IsRunning(s, newest[filepath.Clean(s.Cwd)] == s.ID), now)
+		if s.Cwd != "" {
+			if n, ok := note.Read(note.Path(s.Cwd, e.Name)); ok {
+				n.MarkStale(e.LastActivity)
+				e.Note = &n
+			}
+		}
 		out = append(out, e)
 	}
 	return out, changed, nil

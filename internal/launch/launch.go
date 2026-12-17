@@ -9,6 +9,7 @@ package launch
 import (
 	"errors"
 	"fmt"
+	"github.com/0aub/fleetdeck/internal/note"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -129,11 +130,20 @@ func SessionArgs(cfg config.Config, s Session, prompt string) []string {
 		args = append(args, "--session-id", s.ID)
 	}
 	args = append(args, "--name", s.Name, "--remote-control", s.Name)
+	args = append(args, noteArgs(s)...)
 	args = append(args, cfg.ClaudeArgs...)
 	if prompt != "" {
 		args = append(args, prompt)
 	}
 	return args
+}
+
+// noteArgs tell the session to keep its status note (see package note).
+func noteArgs(s Session) []string {
+	if s.Cwd == "" {
+		return nil
+	}
+	return []string{"--append-system-prompt", note.Instructions(note.Path(s.Cwd, s.Name), s.Name)}
 }
 
 func startBackground(cfg config.Config, s Session, prompt string) error {
@@ -143,7 +153,9 @@ func startBackground(cfg config.Config, s Session, prompt string) error {
 	if prompt == "" {
 		prompt = cfg.RestoreMessage
 	}
-	args := append([]string{"--resume", s.ID, "--bg", "--name", s.Name}, cfg.ClaudeArgs...)
+	note.Prepare(s.Cwd)
+	args := append([]string{"--resume", s.ID, "--bg", "--name", s.Name}, noteArgs(s)...)
+	args = append(args, cfg.ClaudeArgs...)
 	args = append(args, prompt)
 	cmd := exec.Command(ClaudeBin(cfg), args...)
 	cmd.Dir = existingDir(s.Cwd)
