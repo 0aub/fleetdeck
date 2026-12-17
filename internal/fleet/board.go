@@ -3,6 +3,7 @@ package fleet
 import (
 	"github.com/0aub/fleetdeck/internal/note"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -35,6 +36,24 @@ type Entry struct {
 	StatusOnly   bool      `json:"status_only,omitempty"` // its machine shares states only, no text
 	// Note is the session's own status note, nil when it hasn't written one.
 	Note *note.Note `json:"note,omitempty"`
+	// Parent is the lead a managed session works under; empty for a lead.
+	Parent string `json:"parent,omitempty"`
+	// Repo is the session's repository, like "owner/name", from its git
+	// remote; empty when it has none.
+	Repo string `json:"repo,omitempty"`
+}
+
+// Role is "lead", "child of NAME", or "" for a session fleetdeck doesn't
+// manage.
+func (e Entry) Role() string {
+	switch {
+	case !e.Managed:
+		return ""
+	case e.Parent != "":
+		return "child of " + e.Parent
+	default:
+		return "lead"
+	}
 }
 
 // Group is one project's sessions.
@@ -104,6 +123,7 @@ func Collect(cfg *config.Config, reg *Registry, now time.Time) ([]Entry, bool, e
 
 	var out []Entry
 	changed := false
+	repos := repoCache{}
 	for _, s := range sessions {
 		e := Entry{
 			ID: s.ID, Machine: cfg.Machine, Title: s.Title, Cwd: s.Cwd, Renamed: s.CustomTitle != "",
@@ -112,6 +132,7 @@ func Collect(cfg *config.Config, reg *Registry, now time.Time) ([]Entry, bool, e
 		if m, ok := reg.ByID(s.ID); ok {
 			e.Name, e.Managed = m.Name, true
 			e.Project = m.Project
+			e.Parent = m.Parent
 		} else {
 			e.Name = names.take(s)
 		}
@@ -123,6 +144,7 @@ func Collect(cfg *config.Config, reg *Registry, now time.Time) ([]Entry, bool, e
 		e.Color, changed = c.String(), changed || isNew
 		e.State = Infer(s, running.IsRunning(s, newest[filepath.Clean(s.Cwd)] == s.ID), now)
 		if s.Cwd != "" {
+			e.Repo = repos.of(s.Cwd)
 			if n, ok := note.Read(note.Path(s.Cwd, e.Name)); ok {
 				n.MarkStale(e.LastActivity)
 				e.Note = &n
@@ -324,4 +346,46 @@ func CountArchived(entries []Entry) int {
 		}
 	}
 	return n
+}
+
+// repoCache finds each folder's repository once per Collect.
+type repoCache map[string]string
+
+func (c repoCache) of(cwd string) string {
+	if r, ok := c[cwd]; ok {
+		return r
+	}
+	r := ""
+	if out, err := exec.Command("git", "-C", cwd, "config", "--get", "remote.origin.url").Output(); err == nil {
+		r = RepoName(strings.TrimSpace(string(out)))
+	}
+	c[cwd] = r
+	return r
+}
+
+// RepoName turns a git remote URL into "owner/name" for GitHub, or
+// "host/path" for any other host. Credentials in the URL are dropped.
+func RepoName(url string) string {
+	u := strings.TrimSuffix(strings.TrimSpace(url), "/")
+	u = strings.TrimSuffix(u, ".git")
+	if u == "" {
+		return ""
+	}
+	if i := strings.Index(u, "://"); i >= 0 {
+		u = u[i+3:]
+		if at := strings.LastIndex(u, "@"); at >= 0 && at < strings.Index(u+"/", "/") {
+			u = u[at+1:]
+		}
+	} else if at := strings.Index(u, "@"); at >= 0 && strings.Contains(u, ":") {
+		u = strings.Replace(u[at+1:], ":", "/", 1) // git@host:owner/name
+	}
+	host, path, ok := strings.Cut(u, "/")
+	if !ok {
+		return u
+	}
+	host, _, _ = strings.Cut(host, ":") // drop a port
+	if host == "github.com" || host == "www.github.com" {
+		return path
+	}
+	return host + "/" + path
 }

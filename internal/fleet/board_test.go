@@ -131,3 +131,17 @@ func TestSections(t *testing.T) {
 		t.Fatal("unarchive")
 	}
 }
+
+func TestRepoName(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://github.com/acme/my-app.git":             "acme/my-app",
+		"git@github.com:acme/my-app.git":                 "acme/my-app",
+		"https://user:tok@github.com/acme/my-app":        "acme/my-app",
+		"ssh://git@gitlab.example.com:2222/team/app.git": "gitlab.example.com/team/app",
+		"": "",
+	} {
+		if got := RepoName(in); got != want {
+			t.Errorf("RepoName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

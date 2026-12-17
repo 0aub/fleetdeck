@@ -25,6 +25,9 @@ type Managed struct {
 	// Paused means you stopped it on purpose: `up` and crash recovery leave
 	// it alone until you start it again.
 	Paused bool `json:"paused,omitempty"`
+	// Parent is the lead session this one works under; empty means it is a
+	// lead itself.
+	Parent string `json:"parent,omitempty"`
 }
 
 // Registry is the list of managed sessions on this machine, stored as

@@ -165,6 +165,50 @@ func cmdRemove(args []string) error {
 	return nil
 }
 
+// cmdParent sets which lead a session works under, or makes it a lead.
+func cmdParent(args []string) error {
+	if len(args) != 2 {
+		return usagef("usage: fleetdeck parent NAME LEAD   (or: fleetdeck parent NAME none, to make NAME a lead)")
+	}
+	reg, err := fleet.LoadRegistry()
+	if err != nil {
+		return err
+	}
+	m, ok := reg.ByName(args[0])
+	if !ok {
+		return fmt.Errorf("no managed session is called %q (adopt it first)", args[0])
+	}
+	lead := args[1]
+	if lead == "none" || lead == "-" {
+		lead = ""
+	} else {
+		l, ok := reg.ByName(lead)
+		switch {
+		case !ok:
+			return fmt.Errorf("no managed session is called %q", lead)
+		case l.Name == m.Name:
+			return fmt.Errorf("a session can't be its own lead")
+		case l.Parent != "":
+			return fmt.Errorf("%s is itself a child of %s; pick a lead", l.Name, l.Parent)
+		}
+		for _, o := range reg.Sessions {
+			if o.Parent == m.Name {
+				return fmt.Errorf("%s leads %s, so it can't become a child; move %s first", m.Name, o.Name, o.Name)
+			}
+		}
+	}
+	m.Parent = lead
+	if err := reg.Save(); err != nil {
+		return err
+	}
+	if lead == "" {
+		fmt.Printf("  %s %s is a lead\n", ui.Fg(ui.Green, "✓"), m.Name)
+	} else {
+		fmt.Printf("  %s %s works under %s\n", ui.Fg(ui.Green, "✓"), m.Name, lead)
+	}
+	return nil
+}
+
 func cmdColor(args []string) error {
 	if len(args) != 2 {
 		return usagef("usage: fleetdeck config color PROJECT COLOR   (e.g. blue, or #3B82F6)")
