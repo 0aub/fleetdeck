@@ -10,3 +10,9 @@
 .vscode/
 .DS_Store
 Thumbs.db
+CHANGELOG.md
+ROADMAP.md
+docs/decisions.md
+docs/testing.md
+docs/progress.md
+docs/launch.md
