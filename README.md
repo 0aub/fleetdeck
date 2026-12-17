@@ -100,12 +100,15 @@ needs: what it needs from you, or nothing
   live in `.fleetdeck/notes/` in the session's folder, which fleetdeck adds
   to the repo's local `.git/info/exclude`.
 - The daemon collects the notes from every machine into **`STATUS.md` on
-  your hub's main branch**: one section per project, each session with its
-  state, when its note was last updated, and the three lines. A session
-  that kept working more than 30 minutes after its last note is marked
-  **stale** instead of showing old lines as current.
-- STATUS.md is committed only when a note changes, and at most once every
-  5 minutes. It holds the three lines and at most the first sentence (100
+  your hub's main branch**: one section per project, each lead followed by
+  its children. Each session shows its role, repo, state (with "waiting
+  since" when it waits on you), when its note was last updated, and the
+  three lines. A session that kept working more than 2 hours past its last
+  note gets `stale: yes` instead of passing old lines off as current.
+- `fleetdeck parent NAME LEAD` puts a session under a lead;
+  `fleetdeck parent NAME none` makes it a lead.
+- STATUS.md is committed only when a note changes or a session starts or
+  stops waiting on you, and at most once every 5 minutes. It holds the three lines and at most the first sentence (100
   characters) of a session's last reply; nothing at all of the reply when
   `config sharing status` is set. Keep the hub private.
 - Times are in the machine's time zone, or `fleetdeck config time-zone
@@ -144,7 +147,7 @@ sessions:
 
 ```
 Setup      init · connect · hub · autostart
-Sessions   status · adopt · rm · up · start · stop · restart · send · nudge
+Sessions   status · adopt · parent · rm · up · start · stop · restart · send · nudge
 Upkeep     doctor · update · config · controller · daemon · version · help
 ```
 
