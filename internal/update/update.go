@@ -249,16 +249,22 @@ func swap(next, exe string) error {
 // it runs and says it is fleetdeck. It returns the version src reports.
 // Use it to install a build you were sent by hand.
 func FromFile(src, exe string) (string, error) {
-	out, err := exec.Command(src, "version").Output()
-	version := strings.TrimSpace(string(out))
-	if err != nil || !strings.HasPrefix(version, "fleetdeck ") {
-		return "", fmt.Errorf("%s doesn't run as fleetdeck on this machine (wrong file, or built for another system?)", src)
+	st, err := os.Stat(src)
+	switch {
+	case os.IsNotExist(err):
+		return "", fmt.Errorf("there is no file at %s on this machine", src)
+	case err != nil:
+		return "", err
+	case st.IsDir():
+		return "", fmt.Errorf("%s is a folder, not the fleetdeck file", src)
 	}
 	in, err := os.Open(src)
 	if err != nil {
 		return "", err
 	}
 	defer in.Close()
+	// copy first and check the copy, so a file without run permission (from
+	// a browser download or a Windows folder) still works
 	tmp, err := os.CreateTemp(filepath.Dir(exe), ".fleetdeck-new-")
 	if err != nil {
 		return "", fmt.Errorf("can't write next to %s: %v", exe, err)
@@ -273,6 +279,11 @@ func FromFile(src, exe string) (string, error) {
 	}
 	if err := os.Chmod(tmp.Name(), 0o755); err != nil {
 		return "", err
+	}
+	out, err := exec.Command(tmp.Name(), "version").Output()
+	version := strings.TrimSpace(string(out))
+	if err != nil || !strings.HasPrefix(version, "fleetdeck ") {
+		return "", fmt.Errorf("%s isn't a fleetdeck that runs here (%d bytes; the file for this machine is fleetdeck-%s-%s)", src, st.Size(), runtime.GOOS, runtime.GOARCH)
 	}
 	return strings.TrimPrefix(version, "fleetdeck "), swap(tmp.Name(), exe)
 }
