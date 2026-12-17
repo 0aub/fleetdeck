@@ -263,6 +263,7 @@ func ghUser() string {
 
 // parsePicks reads "1 3 5", "1,3", "all" or "none" into zero-based indexes.
 func parsePicks(answer string, n int) ([]int, error) {
+	answer = strings.TrimSpace(strings.Trim(strings.TrimSpace(answer), "[]")) // "[1 2]" copied from the hint
 	switch answer {
 	case "none", "-", "n", "no":
 		return nil, nil
