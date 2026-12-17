@@ -105,8 +105,16 @@ needs: what it needs from you, or nothing
   since" when it waits on you), when its note was last updated, and the
   three lines. A session that kept working more than 2 hours past its last
   note gets `stale: yes` instead of passing old lines off as current.
-- `fleetdeck parent NAME LEAD` puts a session under a lead;
-  `fleetdeck parent NAME none` makes it a lead.
+- Each project has a **lead** session and its **children**. Make them with
+  `fleetdeck new NAME FOLDER` (a lead) or
+  `fleetdeck new NAME FOLDER --under LEAD` (a child). Move an existing one
+  with `fleetdeck parent NAME LEAD`, or `none` to make it a lead. A child is
+  listed in its lead's project, wherever its folder is.
+- fleetdeck tells each session its role when it starts: a child takes its
+  briefs from its lead and reports there first with `fleet_send`; a lead
+  briefs its children, keeps the design consistent, decides small things
+  and records them, and brings you only what needs you. Sessions need the
+  fleet tools for this: `fleetdeck connect claude-code`, once.
 - STATUS.md is committed only when a note changes or a session starts or
   stops waiting on you, and at most once every 5 minutes. It holds the three lines and at most the first sentence (100
   characters) of a session's last reply; nothing at all of the reply when
@@ -147,7 +155,7 @@ sessions:
 
 ```
 Setup      init · connect · hub · autostart
-Sessions   status · adopt · parent · rm · up · start · stop · restart · send · nudge
+Sessions   status · new · adopt · parent · rm · up · start · stop · restart · send · nudge
 Upkeep     doctor · update · config · controller · daemon · version · help
 ```
 
