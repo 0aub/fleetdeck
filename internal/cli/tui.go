@@ -67,6 +67,7 @@ func entryKey(e fleet.Entry) string { return e.Machine + "/" + e.ID }
 
 // cmdTUI runs the interactive screen until q or Ctrl+C.
 func cmdTUI() error {
+	ensureDaemon()
 	out := os.Stdout
 	bytes, restoreKeys, ok := ui.Keys(os.Stdin)
 	if !ok {

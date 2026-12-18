@@ -121,3 +121,13 @@ func tailLines(s string, n int) string {
 	}
 	return s
 }
+
+// ensureDaemon starts the daemon if this machine is set up and it isn't
+// running, so opening the app or connecting Claude brings reporting back
+// after a reboot or a WSL shutdown.
+func ensureDaemon() {
+	if cfg, err := config.Load(); err != nil || cfg.Hub == "" {
+		return
+	}
+	daemon.Ensure(launch.Self())
+}

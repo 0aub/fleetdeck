@@ -25,6 +25,16 @@ var Interval = time.Minute
 
 func pidPath() string { return filepath.Join(config.Dir(), "daemon.pid") }
 
+// stoppedPath marks a daemon you stopped yourself, so nothing starts it
+// again behind your back until you start it.
+func stoppedPath() string { return filepath.Join(config.Dir(), "daemon.stopped") }
+
+// StoppedOnPurpose reports whether you stopped the daemon with `daemon stop`.
+func StoppedOnPurpose() bool {
+	_, err := os.Stat(stoppedPath())
+	return err == nil
+}
+
 // LogPath is where the daemon writes what it does.
 func LogPath() string { return filepath.Join(config.Dir(), "daemon.log") }
 
@@ -44,6 +54,7 @@ func Running() (int, bool) {
 // Start launches `self daemon` detached from this terminal, unless one is
 // already running. It returns the daemon's pid.
 func Start(self string) (int, error) {
+	os.Remove(stoppedPath())
 	if pid, ok := Running(); ok {
 		return pid, nil
 	}
@@ -77,6 +88,9 @@ func Start(self string) (int, error) {
 
 // Stop ends the running daemon.
 func Stop() (bool, error) {
+	if err := os.MkdirAll(config.Dir(), 0o755); err == nil {
+		os.WriteFile(stoppedPath(), nil, 0o644)
+	}
 	pid, ok := Running()
 	if !ok {
 		return false, nil
@@ -131,3 +145,19 @@ func logf(format string, a ...any) {
 
 // Logf writes a timestamped line to the daemon's output.
 func Logf(format string, a ...any) { logf(format, a...) }
+
+// Ensure starts the daemon when it should be running and isn't: after a
+// reboot, a WSL shutdown or a crash. It leaves it off if you stopped it.
+// Without a running daemon this machine stops reporting and the other
+// machines look disconnected here.
+func Ensure(self string) {
+	if StoppedOnPurpose() {
+		return
+	}
+	if _, ok := Running(); ok {
+		return
+	}
+	if _, err := Start(self); err == nil {
+		logf("started by fleetdeck because it wasn't running")
+	}
+}

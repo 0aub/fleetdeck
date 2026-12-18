@@ -33,6 +33,7 @@ func cmdMCP(args []string) error {
 	if err != nil {
 		return err
 	}
+	ensureDaemon()
 	as := opts["as"]
 	from := "fleetdeck@" + cfg.Machine
 	if as != "" {
