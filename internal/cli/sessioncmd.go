@@ -186,7 +186,7 @@ func cmdRunSession(args []string) error {
 		return holdOpen(fmt.Errorf("%s is already open somewhere else (another tab or an editor); close that one first", m.Name))
 	}
 	if err := launch.CheckClaude(cfg); err != nil {
-		return holdOpen(err)
+		return holdOpen(fmt.Errorf("%w. Then run `fleetdeck start %s`", err, m.Name))
 	}
 	s := launch.Session{Name: m.Name, ID: m.ID, Cwd: m.Cwd}
 	prompt := launch.TakePrompt(m.ID)

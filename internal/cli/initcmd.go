@@ -57,6 +57,11 @@ func cmdInit(args []string) error {
 		}
 		fmt.Println(ui.Fg(ui.Yellow, "    type full or status"))
 	}
+	if cfg.ClaudeBin != "" {
+		if _, err := os.Stat(cfg.ClaudeBin); err != nil {
+			cfg.ClaudeBin = "" // it moved (reinstalled); find it again below
+		}
+	}
 	if cfg.ClaudeBin == "" {
 		// remember where claude is, for the daemon and autostart, which run without your shell's PATH
 		if p, err := exec.LookPath("claude"); err == nil {
@@ -65,6 +70,10 @@ func cmdInit(args []string) error {
 	}
 	if err := cfg.Save(); err != nil {
 		return err
+	}
+	if err := launch.CheckClaude(cfg); err != nil {
+		fmt.Println(ui.Fg(ui.Yellow, "    "+err.Error()))
+		fmt.Println(ui.Dim("    setup goes on; sessions won't open until Claude Code is fixed. Check with fleetdeck doctor"))
 	}
 
 	step(2, "The hub (a private GitHub repo that joins your machines)")

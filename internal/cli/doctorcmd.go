@@ -34,8 +34,12 @@ func cmdDoctor(args []string) error {
 	fmt.Printf("  %s on %s/%s, machine %s\n\n", ui.Bold("fleetdeck "+Version), runtime.GOOS, runtime.GOARCH, cfg.Machine)
 
 	bin := launch.ClaudeBin(cfg)
-	out, err := exec.Command(bin, "--version").Output()
-	ok(err == nil, "claude", strings.TrimSpace(string(out))+" "+bin)
+	out, _ := exec.Command(bin, "--version").Output()
+	if err := launch.CheckClaude(cfg); err != nil {
+		ok(false, "claude", err.Error())
+	} else {
+		ok(true, "claude", strings.TrimSpace(string(out))+" "+bin)
+	}
 	gitOut, err := exec.Command("git", "--version").Output()
 	ok(err == nil, "git", strings.TrimSpace(string(gitOut)))
 	dir := config.ClaudeDir()

@@ -42,3 +42,18 @@ func TestClaudeBinSkipsAMissingSavedPath(t *testing.T) {
 		t.Fatalf("kept a claude path that no longer exists: %s", got)
 	}
 }
+
+func TestCheckClaudeNoticesAnUpdate(t *testing.T) {
+	bin := fakeClaude(t, "--resume")
+	cfg := config.Config{ClaudeBin: bin}
+	if CheckClaude(cfg) == nil {
+		t.Fatal("old claude passed")
+	}
+	script := "#!/bin/sh\necho '--name --remote-control --append-system-prompt'\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckClaude(cfg); err != nil {
+		t.Fatalf("kept the old result after an update: %v", err)
+	}
+}

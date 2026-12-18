@@ -31,8 +31,11 @@ Windows (PowerShell):
 irm https://raw.githubusercontent.com/0aub/fleetdeck/main/install.ps1 | iex
 ```
 
-You need `git` and Claude Code. The [GitHub CLI](https://cli.github.com)
-helps create the hub but isn't required.
+You need `git` and a current Claude Code (`claude update`). If Claude Code
+was installed with npm and won't update, install the standalone version:
+`curl -fsSL https://claude.ai/install.sh | bash`. The
+[GitHub CLI](https://cli.github.com) helps create the hub but isn't required.
+`fleetdeck doctor` checks all of this.
 
 ## Set up
 

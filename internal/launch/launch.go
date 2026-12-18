@@ -45,7 +45,7 @@ func Start(cfg config.Config, s Session, prompt string) error {
 		return ErrRunning
 	}
 	if err := CheckClaude(cfg); err != nil {
-		return err
+		return fmt.Errorf("%w. Then run `fleetdeck start %s`", err, s.Name)
 	}
 	clearClosing(s.ID)
 	if cfg.Launch == config.LaunchBackground {
