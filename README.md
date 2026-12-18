@@ -46,13 +46,19 @@ sessions to manage, and connecting Claude. On your other machines, run
 
 ## Leads and children
 
+**A new project.** Make its lead, then a child under it:
+
 ```sh
-fleetdeck new app-lead ~/code/my-app                          # a lead
-fleetdeck new web-review ~/code/my-app --under app-lead       # a child under it
+fleetdeck new app-lead ~/code/my-app
+fleetdeck new web-review ~/code/my-app --under app-lead
 ```
 
-A session you already have (managed with `a` in the app) can join a lead
-too: `fleetdeck parent api-worker app-lead`.
+**Sessions you already have.** Manage them with `a` in the app, then put
+each one under its lead:
+
+```sh
+fleetdeck parent api-worker app-lead
+```
 
 Each session starts with a fixed name, Remote Control, its status note and
 its role. A child takes its briefs from its lead and reports there first; a
