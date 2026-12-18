@@ -77,9 +77,23 @@ chmod 755 "$tmp/$asset"
 mv -f "$tmp/$asset" "$DIR/fleetdeck"
 say "installed $("$DIR/fleetdeck" version) to $DIR/fleetdeck"
 
+run="fleetdeck"
 case ":$PATH:" in
   *":$DIR:"*) ;;
-  *) say "add $DIR to your PATH, for example:"
-     say "  echo 'export PATH=\"$DIR:\$PATH\"' >> ~/.bashrc && . ~/.bashrc" ;;
+  *)
+    # put DIR on the PATH in the user's shell for new terminals
+    case "${SHELL##*/}" in
+      zsh)  rc="$HOME/.zshrc";  line="export PATH=\"$DIR:\$PATH\"" ;;
+      fish) rc="$HOME/.config/fish/config.fish"; line="fish_add_path $DIR" ;;
+      bash) rc="$HOME/.bashrc"; [ "$(uname -s)" = Darwin ] && rc="$HOME/.bash_profile"
+            line="export PATH=\"$DIR:\$PATH\"" ;;
+      *)    rc="$HOME/.profile"; line="export PATH=\"$DIR:\$PATH\"" ;;
+    esac
+    if [ -f "$rc" ] && grep -qF "$DIR" "$rc"; then :
+    else
+      mkdir -p "$(dirname "$rc")" && printf '\n# fleetdeck\n%s\n' "$line" >> "$rc" &&
+        say "added $DIR to your PATH in $rc (new terminals pick it up)"
+    fi
+    run="$DIR/fleetdeck" ;;
 esac
-say "next: fleetdeck init"
+say "next: $run init"
