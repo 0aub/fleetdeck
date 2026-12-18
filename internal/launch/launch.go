@@ -98,10 +98,14 @@ func Restart(cfg config.Config, s Session, prompt string) error {
 	return Start(cfg, s, prompt)
 }
 
-// ClaudeBin is the claude program to run.
+// ClaudeBin is the claude program to run: the saved one while it still
+// exists, otherwise wherever claude is now (it moves when you reinstall it,
+// for example from npm to the standalone installer).
 func ClaudeBin(cfg config.Config) string {
 	if cfg.ClaudeBin != "" {
-		return cfg.ClaudeBin
+		if st, err := os.Stat(cfg.ClaudeBin); err == nil && !st.IsDir() {
+			return cfg.ClaudeBin
+		}
 	}
 	if p, err := exec.LookPath("claude"); err == nil {
 		return p

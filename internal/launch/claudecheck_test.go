@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/0aub/fleetdeck/internal/config"
 )
 
 func fakeClaude(t *testing.T, help string) string {
@@ -31,5 +33,12 @@ func TestCheckClaudeOld(t *testing.T) {
 func TestCheckClaudeCurrent(t *testing.T) {
 	if err := checkClaude(fakeClaude(t, "--name --remote-control --append-system-prompt")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestClaudeBinSkipsAMissingSavedPath(t *testing.T) {
+	cfg := config.Config{ClaudeBin: filepath.Join(t.TempDir(), "gone", "claude")}
+	if got := ClaudeBin(cfg); got == cfg.ClaudeBin {
+		t.Fatalf("kept a claude path that no longer exists: %s", got)
 	}
 }
