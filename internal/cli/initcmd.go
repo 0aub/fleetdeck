@@ -312,9 +312,8 @@ func guessGitHubUser() string {
 		}
 		return u
 	}
-	if u := githubOwner(git("remote", "get-url", "origin")); u != "" {
-		return u
-	}
+	// not the owner of the repo the user happens to stand in: a clone of
+	// someone else's project would suggest their name
 	return ""
 }
 
