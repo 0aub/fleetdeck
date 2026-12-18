@@ -185,6 +185,9 @@ func cmdRunSession(args []string) error {
 	if launch.Running(m.ID) {
 		return holdOpen(fmt.Errorf("%s is already open somewhere else (another tab or an editor); close that one first", m.Name))
 	}
+	if err := launch.CheckClaude(cfg); err != nil {
+		return holdOpen(err)
+	}
 	s := launch.Session{Name: m.Name, ID: m.ID, Cwd: m.Cwd}
 	prompt := launch.TakePrompt(m.ID)
 	note.Prepare(m.Cwd)

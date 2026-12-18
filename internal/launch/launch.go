@@ -44,6 +44,9 @@ func Start(cfg config.Config, s Session, prompt string) error {
 	if Running(s.ID) {
 		return ErrRunning
 	}
+	if err := CheckClaude(cfg); err != nil {
+		return err
+	}
 	clearClosing(s.ID)
 	if cfg.Launch == config.LaunchBackground {
 		return startBackground(cfg, s, prompt)
