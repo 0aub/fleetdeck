@@ -58,7 +58,7 @@ func TestShellJoin(t *testing.T) {
 func TestSessionArgsCarryNoteInstructions(t *testing.T) {
 	args := SessionArgs(config.Config{}, Session{Name: "web-review", ID: "0000", Cwd: "/w/app"}, "")
 	joined := strings.Join(args, "\x00")
-	if !strings.Contains(joined, "--append-system-prompt\x00") || !strings.Contains(joined, "/w/app/.fleetdeck/notes/web-review.md") {
+	if !strings.Contains(joined, "--append-system-prompt\x00") || !strings.Contains(joined, filepath.Join("/w/app", ".fleetdeck", "notes", "web-review.md")) {
 		t.Fatalf("no note instructions: %q", args)
 	}
 	if args := SessionArgs(config.Config{}, Session{Name: "x", ID: "0000"}, ""); strings.Contains(strings.Join(args, " "), "--append-system-prompt") {

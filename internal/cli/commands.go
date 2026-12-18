@@ -179,10 +179,8 @@ func cmdNew(args []string) error {
 		return usagef("usage: fleetdeck new NAME FOLDER [--under LEAD] [--project NAME] [--prompt TEXT]\n" +
 			"  Without --under, the new session is a lead. --project names its project when the folder's name isn't it.")
 	}
-	name, dir := pos[0], expandHome(pos[1])
-	if !nameOK(name) {
-		return usagef("a session name is letters, digits, - and _, like web-review")
-	}
+	// names are lowercase; take "Web-Lead" as "web-lead" instead of refusing it
+	name, dir := strings.ToLower(pos[0]), expandHome(pos[1])
 	dir, err = filepath.Abs(dir)
 	if err != nil {
 		return err
@@ -197,7 +195,7 @@ func cmdNew(args []string) error {
 	if _, ok := reg.ByName(name); ok {
 		return fmt.Errorf("a managed session is already called %q", name)
 	}
-	lead := opts["under"]
+	lead := strings.ToLower(opts["under"])
 	project := opts["project"]
 	if lead != "" {
 		lp, err := findLead(reg, lead)
@@ -248,18 +246,6 @@ func expandHome(p string) string {
 	return p
 }
 
-func nameOK(s string) bool {
-	if s == "" || len(s) > 64 {
-		return false
-	}
-	for _, r := range s {
-		if !(r == '-' || r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
-			return false
-		}
-	}
-	return true
-}
-
 // newSessionID makes a random (version 4) UUID for a new conversation.
 func newSessionID() (string, error) {
 	var b [16]byte
@@ -307,11 +293,11 @@ func cmdParent(args []string) error {
 	if err != nil {
 		return err
 	}
-	m, ok := reg.ByName(args[0])
+	m, ok := reg.ByName(strings.ToLower(args[0]))
 	if !ok {
 		return fmt.Errorf("no managed session is called %q (adopt it first)", args[0])
 	}
-	lead := args[1]
+	lead := strings.ToLower(args[1])
 	if lead == "none" || lead == "-" {
 		lead = ""
 	} else {
