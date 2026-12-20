@@ -28,6 +28,10 @@ type Managed struct {
 	// Parent is the lead session this one works under; empty means it is a
 	// lead itself.
 	Parent string `json:"parent,omitempty"`
+	// PrevName is the name before the last rename. A session that was
+	// running then keeps its old note file until it restarts, so the board
+	// reads whichever of the two is newer.
+	PrevName string `json:"prev_name,omitempty"`
 }
 
 // Registry is the list of managed sessions on this machine, stored as
@@ -143,6 +147,31 @@ func (r *Registry) Add(m Managed) error {
 	}
 	r.Sessions = append(r.Sessions, m)
 	return nil
+}
+
+// Rename gives a managed session a new name and points its children at it.
+// The conversation and everything else stay the same.
+func (r *Registry) Rename(old, name string) (*Managed, error) {
+	m, ok := r.ByName(old)
+	if !ok {
+		return nil, fmt.Errorf("no managed session named %q on this machine", old)
+	}
+	if name == old {
+		return m, nil
+	}
+	if err := CheckName(name); err != nil {
+		return nil, err
+	}
+	if _, taken := r.ByName(name); taken {
+		return nil, fmt.Errorf("the name %q is already used", name)
+	}
+	m.PrevName, m.Name = old, name
+	for i := range r.Sessions {
+		if r.Sessions[i].Parent == old {
+			r.Sessions[i].Parent = name
+		}
+	}
+	return m, nil
 }
 
 // Remove stops managing a session. The conversation itself is untouched.

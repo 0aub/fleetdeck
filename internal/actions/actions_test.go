@@ -133,3 +133,22 @@ func TestProcess(t *testing.T) {
 		t.Fatal("results not logged")
 	}
 }
+
+func TestRenameRequest(t *testing.T) {
+	t.Setenv("FLEETDECK_HOME", t.TempDir())
+	reg := &fleet.Registry{}
+	if err := reg.Add(fleet.Managed{Name: "old-name", ID: "id1", Cwd: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	e := fleet.Entry{Name: "old-name", ID: "id1", State: fleet.Working, Managed: true}
+	res := Do("fleetdeck@desk", "you", hub.ActRename, "New-Name", e, hub.Controllers{}, config.Config{Machine: "desk"}, reg, &fakeRunner{})
+	if res.Result != hub.Delivered || !strings.Contains(res.Detail, "next restart") {
+		t.Fatalf("got %+v", res)
+	}
+	if _, ok := reg.ByName("new-name"); !ok {
+		t.Fatal("not renamed")
+	}
+	if r := (hub.Request{From: "x", Action: hub.ActRename}).Validate(); r == "" {
+		t.Fatal("a rename without a new name passed")
+	}
+}

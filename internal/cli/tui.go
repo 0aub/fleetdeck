@@ -30,6 +30,7 @@ const (
 	modeList tuiMode = iota
 	modeDetail
 	modeMessage
+	modeRename
 	modeActivity
 )
 
@@ -218,15 +219,16 @@ func (t *tui) key(k ui.Key) bool {
 		return true
 	}
 	switch t.mode {
-	case modeMessage:
+	case modeMessage, modeRename:
 		switch k.Name {
 		case "esc":
 			t.mode, t.input = modeList, nil
 		case "enter":
 			text := strings.TrimSpace(string(t.input))
+			action := map[tuiMode]string{modeMessage: hub.ActMessage, modeRename: hub.ActRename}[t.mode]
 			t.mode, t.input = modeList, nil
 			if text != "" {
-				t.act(hub.ActMessage, text)
+				t.act(action, text)
 			}
 		case "backspace":
 			if len(t.input) > 0 {
@@ -315,6 +317,14 @@ func (t *tui) key(k ui.Key) bool {
 		if _, ok := t.selected(); ok {
 			t.mode, t.input = modeMessage, nil
 		}
+	case 'e':
+		if e, ok := t.selected(); ok {
+			if !e.Managed {
+				t.setStatus("✗ only managed sessions have a name you can change (a manages it)")
+			} else {
+				t.mode, t.input = modeRename, []rune(e.Name)
+			}
+		}
 	case 'a':
 		t.adopt()
 	case 'x':
@@ -352,7 +362,7 @@ func (t *tui) act(action, text string) {
 		return
 	}
 	t.busy = true
-	verb := map[string]string{hub.ActMessage: "sending to", hub.ActNudge: "nudging", hub.ActRestart: "restarting", hub.ActStop: "stopping", "start": "starting"}[action]
+	verb := map[string]string{hub.ActMessage: "sending to", hub.ActNudge: "nudging", hub.ActRestart: "restarting", hub.ActStop: "stopping", "start": "starting", hub.ActRename: "renaming"}[action]
 	t.setStatus(verb + " " + e.Name + " …")
 	st := t.st
 	go func() {
@@ -369,6 +379,18 @@ func (t *tui) act(action, text string) {
 func tuiAct(st *state, e fleet.Entry, action, text string) (string, error) {
 	me := "fleetdeck@" + st.cfg.Machine
 	by := "you, in fleetdeck"
+	if action == hub.ActRename {
+		text = strings.ToLower(text)
+		if text == e.Name {
+			return "kept the name " + e.Name, nil
+		}
+		if err := fleet.CheckName(text); err != nil {
+			return "", err
+		}
+		if err := nameUsedElsewhere(e.Machine, text); err != nil {
+			return "", err
+		}
+	}
 	if e.Machine != st.cfg.Machine {
 		if action == "start" {
 			return "", errors.New("start it on its own machine, or send it a message")
@@ -395,6 +417,9 @@ func tuiAct(st *state, e fleet.Entry, action, text string) (string, error) {
 	res := actions.Do(me, by, action, text, e, hub.Controllers{}, st.cfg, st.reg, actions.Live{Cfg: st.cfg})
 	if res.Result != hub.Delivered {
 		return "", errors.New(res.Detail)
+	}
+	if action == hub.ActRename {
+		return res.Detail, nil
 	}
 	done := map[string]string{hub.ActMessage: "delivered to ", hub.ActNudge: "nudged ", hub.ActRestart: "restarted ", hub.ActStop: "stopped "}[action] + e.Name
 	return done, nil
@@ -728,15 +753,20 @@ func (t *tui) activityView(w, height int) []string {
 
 func (t *tui) footer(w int) []string {
 	rule := ui.Fg(ui.Faint, strings.Repeat("─", w-1))
-	if t.mode == modeMessage {
+	if t.mode == modeMessage || t.mode == modeRename {
 		e, _ := t.selected()
 		prompt := " message to " + ui.Bold(e.Name) + ": "
+		hint := " enter send · esc cancel"
+		if t.mode == modeRename {
+			prompt = " new name for " + ui.Bold(e.Name) + ": "
+			hint = " lowercase letters, digits, - _ . · enter rename · esc cancel"
+		}
 		text := string(t.input)
 		room := w - 2 - ui.VisibleWidth(prompt)
 		if n := utf8.RuneCountInString(text); n > room && room > 0 {
 			text = "…" + string([]rune(text)[n-room+1:])
 		}
-		return []string{rule, prompt + text + ui.Fg(ui.AccentA, "▏"), ui.Dim(" enter send · esc cancel")}
+		return []string{rule, prompt + text + ui.Fg(ui.AccentA, "▏"), ui.Dim(hint)}
 	}
 	status := ""
 	if t.status != "" && (t.busy || time.Since(t.statusT) < 8*time.Second) {
@@ -751,16 +781,16 @@ func (t *tui) footer(w int) []string {
 	var keys string
 	switch t.mode {
 	case modeDetail:
-		keys = " ↑↓ scroll · m message · n nudge · r restart · s stop/start · esc back"
+		keys = " ↑↓ scroll · m message · n nudge · r restart · s stop/start · e rename · esc back"
 	case modeActivity:
 		keys = " activity · tab map · esc back · ↑↓ scroll"
 	default:
-		keys = " " + t.pageName() + " · ↑↓ move · enter open · m message · n nudge · r restart · s stop/start · a manage · x archive · h archived · q quit"
+		keys = " " + t.pageName() + " · ↑↓ move · enter open · m message · n nudge · r restart · s stop/start · e rename · a manage · x archive · h archived · q quit"
 	}
 	if ui.VisibleWidth(keys) > w-1 {
 		short := map[tuiMode]string{
-			modeList:   " " + t.pageName() + " · ↑↓ move · enter open · m msg · n nudge · r restart · s stop · a manage · q quit",
-			modeDetail: " ↑↓ scroll · m msg · n nudge · r restart · s stop · esc back",
+			modeList:   " " + t.pageName() + " · ↑↓ move · enter open · m msg · n nudge · r restart · s stop · e rename · a manage · q quit",
+			modeDetail: " ↑↓ scroll · m msg · n nudge · r restart · s stop · e rename · esc back",
 		}[t.mode]
 		if short != "" {
 			keys = short

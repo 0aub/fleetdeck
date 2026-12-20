@@ -191,3 +191,15 @@ func Prepare(cwd string) {
 	}
 	_, _ = f.WriteString(prefix + "# fleetdeck status notes stay on this machine\n.fleetdeck/\n")
 }
+
+// Move renames a session's note file with the session, when there is one.
+func Move(cwd, old, name string) {
+	from, to := Path(cwd, old), Path(cwd, name)
+	if from == to {
+		return
+	}
+	if _, err := os.Stat(to); err == nil {
+		return // never overwrite a note
+	}
+	_ = os.Rename(from, to)
+}

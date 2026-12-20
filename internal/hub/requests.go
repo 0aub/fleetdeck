@@ -16,6 +16,7 @@ const (
 	ActNudge   = "nudge"
 	ActRestart = "restart"
 	ActStop    = "stop"
+	ActRename  = "rename"
 )
 
 // NudgeText is what a nudge delivers.
@@ -121,10 +122,12 @@ func (r Request) Validate() string {
 	switch {
 	case r.From == "":
 		return "no \"from:\" line"
-	case r.Action != ActMessage && r.Action != ActNudge && r.Action != ActRestart && r.Action != ActStop:
-		return fmt.Sprintf("unknown action %q (message, nudge, restart, stop)", r.Action)
+	case r.Action != ActMessage && r.Action != ActNudge && r.Action != ActRestart && r.Action != ActStop && r.Action != ActRename:
+		return fmt.Sprintf("unknown action %q (message, nudge, restart, stop, rename)", r.Action)
 	case r.Action == ActMessage && r.Text == "":
 		return "a message needs text after the \"---\" line"
+	case r.Action == ActRename && strings.TrimSpace(r.Text) == "":
+		return "a rename needs the new name after the \"---\" line"
 	}
 	return ""
 }

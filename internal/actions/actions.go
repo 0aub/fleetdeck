@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/0aub/fleetdeck/internal/config"
@@ -15,6 +16,7 @@ import (
 	"github.com/0aub/fleetdeck/internal/fleet"
 	"github.com/0aub/fleetdeck/internal/hub"
 	"github.com/0aub/fleetdeck/internal/launch"
+	"github.com/0aub/fleetdeck/internal/note"
 )
 
 // Runner carries out actions. Tests replace it.
@@ -151,8 +153,32 @@ func handle(r hub.Request, e fleet.Entry, ctl hub.Controllers, cfg config.Config
 			_ = reg.Save()
 		}
 		return hub.Delivered, "stopped"
+	case hub.ActRename:
+		if !managed {
+			return hub.Refused, "only managed sessions can be renamed (adopt it with a name: fleetdeck adopt SESSION --name NAME)"
+		}
+		return Rename(reg, m.Name, r.Text, e.State != fleet.Stopped)
 	}
 	return hub.Refused, "unknown action"
+}
+
+// Rename renames a managed session on this machine: its entry, its
+// children's lead, and its note file. A running session keeps the name
+// Claude shows until it restarts.
+func Rename(reg *fleet.Registry, old, name string, running bool) (string, string) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	m, err := reg.Rename(old, name)
+	if err != nil {
+		return hub.Refused, err.Error()
+	}
+	if err := reg.Save(); err != nil {
+		return hub.Failed, err.Error()
+	}
+	note.Move(m.Cwd, old, name)
+	if running {
+		return hub.Delivered, "renamed " + old + " to " + name + "; Claude shows the new name after its next restart"
+	}
+	return hub.Delivered, "renamed " + old + " to " + name
 }
 
 // Do carries out one action right away for a session on this machine, with

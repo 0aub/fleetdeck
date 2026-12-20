@@ -158,7 +158,7 @@ func Collect(cfg *config.Config, reg *Registry, now time.Time) ([]Entry, bool, e
 		e.State = Infer(s, running.IsRunning(s, newest[filepath.Clean(s.Cwd)] == s.ID), now)
 		if s.Cwd != "" {
 			e.Repo = repos.of(s.Cwd)
-			if n, ok := note.Read(note.Path(s.Cwd, e.Name)); ok {
+			if n, ok := readNote(s.Cwd, e.Name, prevName(reg, s.ID)); ok {
 				n.MarkStale(e.LastActivity)
 				e.Note = &n
 			}
@@ -421,4 +421,24 @@ func RepoName(url string) string {
 		return path
 	}
 	return host + "/" + path
+}
+
+func prevName(reg *Registry, id string) string {
+	if m, ok := reg.ByID(id); ok {
+		return m.PrevName
+	}
+	return ""
+}
+
+// readNote reads a session's note, and after a rename the note under its old
+// name too, keeping whichever was written last.
+func readNote(cwd, name, prev string) (note.Note, bool) {
+	n, ok := note.Read(note.Path(cwd, name))
+	if prev == "" || note.Slug(prev) == note.Slug(name) {
+		return n, ok
+	}
+	if o, ook := note.Read(note.Path(cwd, prev)); ook && (!ok || o.Updated.After(n.Updated)) {
+		return o, true
+	}
+	return n, ok
 }

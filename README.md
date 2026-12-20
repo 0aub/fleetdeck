@@ -70,6 +70,15 @@ records them, and brings you only what needs you: spending, steps that
 can't be undone, legal or security risk, and changes to what users see.
 Leads and children can run on different machines.
 
+To rename a session, press `e` on it in the app, or:
+
+```sh
+fleetdeck rename api-worker api-review
+```
+
+Its conversation, lead and children stay the same. A running session shows
+the new name in Claude after its next restart (`r`).
+
 ## The app
 
 ```sh
@@ -84,6 +93,7 @@ fleetdeck
 | `m` | message the session |
 | `n` | nudge: read your messages and carry on |
 | `r` / `s` | restart / stop (or start a stopped one) |
+| `e` | rename a managed session, on any machine |
 | `a` | manage a session: fixed name, reopened after a crash |
 | `x` / `h` | archive a closed session / show archived ones |
 | `q` | quit |
@@ -128,7 +138,7 @@ folder that `connect desktop` made.
 
 ```
 Setup      init · connect · hub · autostart
-Sessions   status · new · adopt · parent · rm · up · start · stop · restart · send · nudge
+Sessions   status · new · adopt · parent · rename · rm · up · start · stop · restart · send · nudge
 Upkeep     doctor · update · config · controller · daemon · version · help
 ```
 

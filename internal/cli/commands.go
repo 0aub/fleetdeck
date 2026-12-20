@@ -3,16 +3,19 @@ package cli
 import (
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"github.com/0aub/fleetdeck/internal/launch"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/0aub/fleetdeck/internal/actions"
 	"github.com/0aub/fleetdeck/internal/config"
 	"github.com/0aub/fleetdeck/internal/fleet"
+	"github.com/0aub/fleetdeck/internal/hub"
+	"github.com/0aub/fleetdeck/internal/launch"
 	"github.com/0aub/fleetdeck/internal/syncer"
 	"github.com/0aub/fleetdeck/internal/ui"
 )
@@ -285,6 +288,67 @@ func findLead(reg *fleet.Registry, name string) (string, error) {
 }
 
 // cmdParent sets which lead a session works under, or makes it a lead.
+// nameUsedElsewhere reports a managed session on another machine that
+// already has name; names are unique across machines.
+func nameUsedElsewhere(machine, name string) error {
+	for _, r := range syncer.LoadCache().Remotes {
+		if r.Machine.Name == machine {
+			continue
+		}
+		for _, other := range r.Sessions {
+			if other.Managed && other.Name == name {
+				return fmt.Errorf("%q is already used on %s; names must be unique across machines", name, r.Machine.Name)
+			}
+		}
+	}
+	return nil
+}
+
+// cmdRename renames a managed session on this machine or, through the hub,
+// on another one.
+func cmdRename(args []string) error {
+	if len(args) != 2 {
+		return usagef("usage: fleetdeck rename NAME NEW-NAME")
+	}
+	old, name := strings.ToLower(args[0]), strings.ToLower(args[1])
+	if err := fleet.CheckName(name); err != nil {
+		return err
+	}
+	st, err := loadState()
+	if err != nil {
+		return err
+	}
+	if err := nameUsedElsewhere(st.cfg.Machine, name); err != nil {
+		return err
+	}
+	if m, ok := st.reg.ByName(old); ok {
+		result, detail := actions.Rename(st.reg, old, name, launch.Running(m.ID))
+		if result != hub.Delivered {
+			return errors.New(detail)
+		}
+		fmt.Printf("  %s %s\n", ui.Fg(ui.Green, "✓"), detail)
+		return nil
+	}
+	for _, r := range syncer.LoadCache().Remotes {
+		if r.Machine.Name == st.cfg.Machine {
+			continue
+		}
+		for _, e := range r.Sessions {
+			if e.Managed && e.Name == old {
+				if err := queueRequestBy(old, "fleetdeck@"+st.cfg.Machine, "you, in fleetdeck", hub.ActRename, name); err != nil {
+					return err
+				}
+				fmt.Printf("  %s sent to %s through the hub; it's renamed within a minute\n", ui.Fg(ui.Green, "✓"), r.Machine.Name)
+				return nil
+			}
+		}
+	}
+	if e, ok := fleet.Find(st.entries, old); ok && !e.Managed {
+		return fmt.Errorf("%s isn't managed, so its name comes from its title. Give it a name with: fleetdeck adopt %s --name %s", e.Name, e.Name, name)
+	}
+	return fmt.Errorf("no managed session is called %q on any machine", old)
+}
+
 func cmdParent(args []string) error {
 	if len(args) != 2 {
 		return usagef("usage: fleetdeck parent NAME LEAD   (or: fleetdeck parent NAME none, to make NAME a lead)")
