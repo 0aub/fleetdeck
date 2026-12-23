@@ -34,7 +34,8 @@ var commands []command
 func init() {
 	commands = []command{
 		// setup
-		{name: "init", group: "Setup", short: "set up this machine step by step (start here)", run: cmdInit},
+		{name: "init", group: "Setup", usage: "[--join OWNER/REPO]", short: "set up this machine step by step (start here)",
+			long: "On your first machine it makes your hub. On the others, --join OWNER/REPO joins the same hub.", run: cmdInit},
 		{name: "connect", group: "Setup", usage: "[desktop | link | claude-code] [--as CONTROLLER] [--folder PATH] [--print]",
 			short: "give the Claude desktop app or Claude Code the fleet tools",
 			long:  "Adds fleetdeck to the app's settings, keeping a backup. --print shows the settings to add by hand instead.\nWith --as, its chats act as that controller and only reach its scope.\n`desktop` also makes the link folder. Add it to a chat in the desktop app (+ > Add folder)\nand that chat can use fleetdeck from your phone or the web.\n`link` makes only the folder. --folder sets where it goes (default: your home folder).",

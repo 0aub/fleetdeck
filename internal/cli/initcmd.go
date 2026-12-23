@@ -22,6 +22,11 @@ import (
 // shares, the hub, which sessions to manage, a controller, and autostart.
 // Every step can be skipped and redone later with its own command.
 func cmdInit(args []string) error {
+	_, opts, err := flags(args)
+	if err != nil {
+		return err
+	}
+	join := opts["join"]
 	if !ui.IsTerminal(os.Stdin) {
 		return fmt.Errorf("init asks questions, so run it in a terminal (or use the separate commands: fleetdeck help)")
 	}
@@ -82,24 +87,7 @@ func cmdInit(args []string) error {
 	if cfg.Hub != "" {
 		fmt.Printf("    connected to %s\n", ui.Bold(cfg.Hub))
 	} else {
-		_, haveGh := exec.LookPath("gh")
-		hint := ""
-		if who := guessGitHubUser(); who != "" {
-			hint = who + "/fleet-hub"
-		} else {
-			fmt.Println(ui.Dim("    as OWNER/REPO, for example your-github-name/fleet-hub"))
-		}
-		repo := ask(in, "Hub repo (- to skip)", hint)
-		if repo != "" && repo != "-" && repo != "skip" {
-			// offer to create it only when gh is signed in and neither gh nor
-			// git can see it; a hub made on another machine is just joined
-			create := haveGh == nil && isOwnerRepo(repo) && ghUser() != "" && !repoExists(repo) &&
-				yes(in, "Create "+repo+" as a private repo with gh", true)
-			if err := hubConnect(repo, create); err != nil {
-				fmt.Println(ui.Fg(ui.Red, "    "+err.Error()))
-				fmt.Println(ui.Dim("    try again later: fleetdeck hub connect " + repo))
-			}
-		}
+		hubStep(in, join)
 		cfg, _ = config.Load()
 	}
 
@@ -201,7 +189,129 @@ func cmdInit(args []string) error {
 	fmt.Println("    fleetdeck            open the app")
 	fmt.Println("    fleetdeck up         open your managed sessions")
 	fmt.Println("    fleetdeck help       everything else")
+	if cfg.Hub != "" {
+		fmt.Println()
+		fmt.Println("  To add another machine, install fleetdeck there and run:")
+		fmt.Println("    " + ui.Bold("fleetdeck init --join "+cfg.Hub))
+	}
 	return nil
+}
+
+// hubStep connects this machine to a hub: an existing one (another machine
+// made it) or a new one. It says plainly what GitHub sign-in this machine
+// has and fixes a missing one on the spot.
+func hubStep(in *bufio.Reader, join string) {
+	gh := ghPath()
+	fmt.Println(ui.Dim("    " + gitHubStatus(gh)))
+	choice := "1"
+	if join == "" {
+		fmt.Println("    1  join the hub you made on another machine")
+		fmt.Println("    2  make a new hub (this is your first machine)")
+		fmt.Println("    3  skip for now")
+		for {
+			choice = ask(in, "Choose", "1")
+			if choice == "1" || choice == "2" || choice == "3" {
+				break
+			}
+			fmt.Println(ui.Fg(ui.Yellow, "    type 1, 2 or 3"))
+		}
+	}
+	if choice == "3" {
+		fmt.Println(ui.Dim("    later: fleetdeck hub connect OWNER/REPO"))
+		return
+	}
+	repo := join
+	for repo == "" || !isOwnerRepo(repo) {
+		if repo != "" {
+			fmt.Println(ui.Fg(ui.Yellow, "    type it as OWNER/REPO, like your-github-name/fleet-hub"))
+		}
+		repo = ask(in, "Hub repo (OWNER/REPO, - to skip)", hubHint())
+		if repo == "-" {
+			fmt.Println(ui.Dim("    later: fleetdeck hub connect OWNER/REPO"))
+			return
+		}
+		repo = strings.TrimSuffix(strings.TrimPrefix(repo, "https://github.com/"), ".git")
+	}
+
+	if choice == "2" {
+		if gh == "" {
+			fmt.Println(ui.Fg(ui.Yellow, "    making a hub needs the GitHub CLI: https://cli.github.com"))
+			fmt.Println(ui.Dim("    or create a private repo named " + repo + " on github.com, then: fleetdeck hub connect " + repo))
+			return
+		}
+		if ghUser() == "" && !signIn(in, gh, repo) {
+			return
+		}
+		if repoExists(repo) {
+			fmt.Println(ui.Dim("    " + repo + " already exists, so this machine joins it"))
+			choice = "1"
+		}
+	}
+	if choice == "1" && !repoExists(repo) {
+		fmt.Println(ui.Fg(ui.Yellow, "    this machine can't open "+repo))
+		if who := ghUser(); who != "" {
+			fmt.Println(ui.Dim("    GitHub is signed in here as " + who + ", which can't see it. Check the name, or sign in with the account that owns it"))
+		} else {
+			fmt.Println(ui.Dim("    GitHub isn't signed in here, or the name is wrong"))
+		}
+		if gh == "" || !signIn(in, gh, repo) {
+			fmt.Println(ui.Dim("    when GitHub is signed in here: fleetdeck hub connect " + repo))
+			return
+		}
+		if !repoExists(repo) {
+			fmt.Println(ui.Fg(ui.Yellow, "    still can't open "+repo+"; check the name and that this account can see it"))
+			fmt.Println(ui.Dim("    then: fleetdeck hub connect " + repo))
+			return
+		}
+	}
+	if err := hubConnect(repo, choice == "2"); err != nil {
+		fmt.Println(ui.Fg(ui.Red, "    "+err.Error()))
+		fmt.Println(ui.Dim("    try again: fleetdeck hub connect " + repo))
+	}
+}
+
+func ghPath() string {
+	p, err := exec.LookPath("gh")
+	if err != nil {
+		return ""
+	}
+	return p
+}
+
+// gitHubStatus is one line on how this machine reaches GitHub.
+func gitHubStatus(gh string) string {
+	switch {
+	case gh == "":
+		return "GitHub CLI: not installed (git's saved sign-in is used)"
+	case ghUser() == "":
+		return "GitHub CLI: not signed in"
+	default:
+		return "GitHub CLI: signed in as " + ghUser()
+	}
+}
+
+// hubHint suggests a hub name from this machine's own GitHub account.
+func hubHint() string {
+	if who := guessGitHubUser(); who != "" {
+		return who + "/fleet-hub"
+	}
+	return ""
+}
+
+// signIn runs the GitHub CLI's own sign-in, then lets git use it.
+func signIn(in *bufio.Reader, gh, repo string) bool {
+	if !yes(in, "Sign in to GitHub now (opens your browser), with the account that owns "+repo, true) {
+		return false
+	}
+	cmd := exec.Command(gh, "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		fmt.Println(ui.Fg(ui.Red, "    sign-in didn't finish: "+err.Error()))
+		return false
+	}
+	_ = exec.Command(gh, "auth", "setup-git").Run()
+	fmt.Printf("    %s signed in as %s\n", ui.Fg(ui.Green, "✓"), ghUser())
+	return true
 }
 
 func step(n int, title string) {

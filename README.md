@@ -39,13 +39,23 @@ was installed with npm and won't update, install the standalone version:
 
 ## Set up
 
+On your first machine:
+
 ```sh
 fleetdeck init
 ```
 
-Five short steps: this machine's name, what it shares, the hub repo, which
-sessions to manage, and connecting Claude. On your other machines, run
-`fleetdeck init` with the same hub and they join the same map.
+Five short steps: this machine's name, what it shares, your hub (a private
+GitHub repo that joins your machines; choose "make a new hub"), which
+sessions to manage, and connecting Claude. At the end it prints the command
+for your other machines:
+
+```sh
+fleetdeck init --join your-github-name/fleet-hub
+```
+
+If GitHub isn't signed in on a machine, `init` says so and opens the GitHub
+sign-in for you.
 
 ## Leads and children
 
