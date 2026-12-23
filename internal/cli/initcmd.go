@@ -185,6 +185,12 @@ func cmdInit(args []string) error {
 	}
 
 	fmt.Println()
+	if cfg, _ := config.Load(); cfg.Hub == "" {
+		fmt.Println("  " + ui.Fg(ui.Yellow, "Set up, but not connected to a hub:") + " this machine works on its own and")
+		fmt.Println("  your other machines and Claude chats can't see it. Connect it with:")
+		fmt.Println("    " + ui.Bold("fleetdeck hub connect OWNER/REPO"))
+		return nil
+	}
 	fmt.Println("  " + ui.Gradient("You're set.", ui.AccentA, ui.AccentB) + " Next:")
 	fmt.Println("    fleetdeck            open the app")
 	fmt.Println("    fleetdeck up         open your managed sessions")
@@ -264,9 +270,17 @@ func hubStep(in *bufio.Reader, join string) {
 			return
 		}
 	}
-	if err := hubConnect(repo, choice == "2"); err != nil {
+	for {
+		err := hubConnect(repo, choice == "2")
+		if err == nil {
+			return
+		}
 		fmt.Println(ui.Fg(ui.Red, "    "+err.Error()))
-		fmt.Println(ui.Dim("    try again: fleetdeck hub connect " + repo))
+		if gh := ghPath(); gh != "" && signIn(in, gh, repo) {
+			continue
+		}
+		fmt.Println(ui.Dim("    try again later: fleetdeck hub connect " + repo))
+		return
 	}
 }
 
@@ -366,10 +380,19 @@ func isOwnerRepo(s string) bool {
 // the machine's saved GitHub sign-in even when gh is signed in to another
 // account or not at all.
 func repoExists(repo string) bool {
-	if gh, err := exec.LookPath("gh"); err == nil &&
-		exec.Command(gh, "repo", "view", repo, "--json", "name").Run() == nil {
+	if gitSees(repo) {
 		return true
 	}
+	if gh := ghPath(); gh != "" && exec.Command(gh, "repo", "view", repo, "--json", "name").Run() == nil {
+		gitUseGh() // gh can see it and git can't: give git gh's sign-in
+		return true
+	}
+	return false
+}
+
+// gitSees reports whether git, which does the real cloning and pushing,
+// can open the repo with this machine's saved sign-in.
+func gitSees(repo string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "ls-remote", "--heads", "https://github.com/"+repo+".git")

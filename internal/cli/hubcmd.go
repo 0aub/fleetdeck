@@ -91,11 +91,14 @@ func hubConnect(repo string, create bool) error {
 		return err
 	}
 	cfg.Hub = repo
+	// git does the cloning and pushing; when the GitHub CLI is signed in,
+	// let git use that sign-in so the two never disagree
+	gitUseGh()
 	sp := ui.StartSpinner("connecting to the hub …")
 	h := hub.New(repo, config.Dir())
 	if err := h.Ensure(hub.Starter()); err != nil {
 		sp.Done(false, "couldn't reach "+repo)
-		return err
+		return plainGitError(repo, err)
 	}
 	if err := cfg.Save(); err != nil {
 		return err
@@ -127,4 +130,24 @@ func runSync(cfg *config.Config) error {
 	sp.Done(true, fmt.Sprintf("synced · %d %s · %d %s · %s", rep.Machines, plural(rep.Machines, "machine", "machines"),
 		rep.Sessions, plural(rep.Sessions, "session", "sessions"), what))
 	return nil
+}
+
+// gitUseGh makes git use the GitHub CLI's sign-in, when there is one.
+func gitUseGh() {
+	if gh := ghPath(); gh != "" && ghUser() != "" {
+		_ = exec.Command(gh, "auth", "setup-git").Run()
+	}
+}
+
+// plainGitError says in plain words why git couldn't reach the hub.
+func plainGitError(repo string, err error) error {
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "could not read Username"), strings.Contains(msg, "Authentication failed"),
+		strings.Contains(msg, "terminal prompts disabled"):
+		return fmt.Errorf("git on this machine isn't signed in to GitHub, so it can't open %s. Sign in with: gh auth login, then gh auth setup-git", repo)
+	case strings.Contains(msg, "not found"), strings.Contains(msg, "Repository not found"):
+		return fmt.Errorf("GitHub says %s doesn't exist for the account git uses here. Check the name, or sign in with the account that owns it: gh auth login", repo)
+	}
+	return err
 }
