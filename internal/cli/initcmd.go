@@ -2,10 +2,12 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/0aub/fleetdeck/internal/autostart"
 	"github.com/0aub/fleetdeck/internal/config"
@@ -89,7 +91,9 @@ func cmdInit(args []string) error {
 		}
 		repo := ask(in, "Hub repo (- to skip)", hint)
 		if repo != "" && repo != "-" && repo != "skip" {
-			create := haveGh == nil && isOwnerRepo(repo) && !repoExists(repo) &&
+			// offer to create it only when gh is signed in and neither gh nor
+			// git can see it; a hub made on another machine is just joined
+			create := haveGh == nil && isOwnerRepo(repo) && ghUser() != "" && !repoExists(repo) &&
 				yes(in, "Create "+repo+" as a private repo with gh", true)
 			if err := hubConnect(repo, create); err != nil {
 				fmt.Println(ui.Fg(ui.Red, "    "+err.Error()))
@@ -248,13 +252,19 @@ func isOwnerRepo(s string) bool {
 		!strings.Contains(repo, "/") && !strings.HasPrefix(s, ".")
 }
 
-// repoExists asks gh whether the repo is already there.
+// repoExists asks gh, then git, whether the repo is already there. git uses
+// the machine's saved GitHub sign-in even when gh is signed in to another
+// account or not at all.
 func repoExists(repo string) bool {
-	gh, err := exec.LookPath("gh")
-	if err != nil {
-		return false
+	if gh, err := exec.LookPath("gh"); err == nil &&
+		exec.Command(gh, "repo", "view", repo, "--json", "name").Run() == nil {
+		return true
 	}
-	return exec.Command(gh, "repo", "view", repo, "--json", "name").Run() == nil
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "ls-remote", "--heads", "https://github.com/"+repo+".git")
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
+	return cmd.Run() == nil
 }
 
 // ghUser is the signed-in GitHub CLI user, or "".
