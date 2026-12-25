@@ -246,6 +246,16 @@ func IsConnected(path string) bool {
 	return json.Unmarshal(b, &settings) == nil && settings.MCPServers[serverName] != nil
 }
 
+// ClaudeCodeConnected reports whether Claude Code has fleetdeck for this
+// user (its user-level servers live in ~/.claude.json).
+func ClaudeCodeConnected() bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	return IsConnected(filepath.Join(home, ".claude.json"))
+}
+
 // ClaudeCode adds fleetdeck to Claude Code for this user, replacing an
 // older entry.
 func ClaudeCode(claudeBin string, as string) error {

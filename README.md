@@ -17,6 +17,10 @@ one is doing, what blocks it, and what it needs from you.**
 - **Every machine, one view.** Machines meet in a private GitHub repo that
   you own. Nothing goes to the fleetdeck author.
 
+New to Claude Code or Claude Duet? Start with the
+**[getting started guide](docs/guide.md)**: a lead with workers, steering
+them from any chat, and what the status notes give you.
+
 ## Install
 
 Linux, macOS and WSL:
@@ -47,7 +51,8 @@ fleetdeck init
 
 Five short steps: this machine's name, what it shares, your hub (a private
 GitHub repo that joins your machines; choose "make a new hub"), which
-sessions to manage, and connecting Claude. At the end it prints the command
+sessions to manage, and connecting Claude (the desktop app, and Claude Code
+so leads and workers can message each other). At the end it prints the command
 for your other machines:
 
 ```sh

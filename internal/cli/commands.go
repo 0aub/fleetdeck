@@ -13,6 +13,7 @@ import (
 
 	"github.com/0aub/fleetdeck/internal/actions"
 	"github.com/0aub/fleetdeck/internal/config"
+	"github.com/0aub/fleetdeck/internal/connect"
 	"github.com/0aub/fleetdeck/internal/fleet"
 	"github.com/0aub/fleetdeck/internal/hub"
 	"github.com/0aub/fleetdeck/internal/launch"
@@ -233,6 +234,7 @@ func cmdNew(args []string) error {
 	if err != nil {
 		return err
 	}
+	ensureTeamTools(st.cfg)
 	if err := launch.Start(st.cfg, launchSession(m, e), opts["prompt"]); err != nil {
 		return err
 	}
@@ -385,10 +387,16 @@ func cmdParent(args []string) error {
 	if err := reg.Save(); err != nil {
 		return err
 	}
+	if cfg, err := config.Load(); err == nil && lead != "" {
+		ensureTeamTools(cfg)
+	}
 	if lead == "" {
 		fmt.Printf("  %s %s is a lead\n", ui.Fg(ui.Green, "✓"), m.Name)
 	} else {
 		fmt.Printf("  %s %s works under %s\n", ui.Fg(ui.Green, "✓"), m.Name, lead)
+	}
+	if launch.Running(m.ID) {
+		fmt.Println(ui.Dim("  it learns its new role when it restarts: fleetdeck restart " + m.Name))
 	}
 	return nil
 }
@@ -441,4 +449,19 @@ func orDefault(v, d string) string {
 		return d
 	}
 	return v
+}
+
+// ensureTeamTools makes sure sessions have fleetdeck's tools, which a lead
+// and its workers use to message each other. Adding them is what making a
+// lead or a worker asks for, so it's done without a question.
+func ensureTeamTools(cfg config.Config) {
+	if connect.ClaudeCodeConnected() {
+		return
+	}
+	if err := connect.ClaudeCode(launch.ClaudeBin(cfg), ""); err != nil {
+		fmt.Println(ui.Fg(ui.Yellow, "  leads and workers message each other through fleetdeck, but adding it to Claude Code failed: "+err.Error()))
+		fmt.Println(ui.Dim("  try: fleetdeck connect claude-code"))
+		return
+	}
+	fmt.Printf("  %s added fleetdeck to Claude Code, so leads and workers can message each other\n", ui.Fg(ui.Green, "✓"))
 }

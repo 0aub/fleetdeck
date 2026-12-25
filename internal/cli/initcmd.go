@@ -167,6 +167,16 @@ func cmdInit(args []string) error {
 		}
 	}
 
+	if connect.ClaudeCodeConnected() {
+		fmt.Println("    Claude Code is already connected")
+	} else if yes(in, "Add fleetdeck to Claude Code, so leads and workers can message each other", true) {
+		if err := connect.ClaudeCode(launch.ClaudeBin(cfg), ""); err != nil {
+			fmt.Println(ui.Fg(ui.Red, "    "+err.Error()))
+		} else {
+			fmt.Printf("    %s added to Claude Code\n", ui.Fg(ui.Green, "✓"))
+		}
+	}
+
 	step(5, "Start on sign-in")
 	if env, err := autostart.Detect(); err == nil {
 		p := autostart.PlanFor(env)
