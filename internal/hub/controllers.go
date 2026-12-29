@@ -85,6 +85,7 @@ func CheckControllerName(name string) error {
 func CheckScope(p string) error {
 	q := strings.TrimPrefix(p, "!")
 	q = strings.TrimPrefix(q, "project:")
+	q = strings.TrimPrefix(q, "engine:")
 	if q == "" {
 		return fmt.Errorf("empty scope pattern %q", p)
 	}
@@ -123,6 +124,10 @@ func scopeAllows(scope []string, e fleet.Entry) bool {
 func matchScope(p string, e fleet.Entry) bool {
 	if proj, ok := strings.CutPrefix(p, "project:"); ok {
 		m, _ := path.Match(proj, e.Project)
+		return m
+	}
+	if eng, ok := strings.CutPrefix(p, "engine:"); ok {
+		m, _ := path.Match(eng, e.EngineName())
 		return m
 	}
 	m, _ := path.Match(p, e.Name)

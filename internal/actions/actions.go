@@ -13,6 +13,7 @@ import (
 
 	"github.com/0aub/fleetdeck/internal/config"
 	"github.com/0aub/fleetdeck/internal/deliver"
+	"github.com/0aub/fleetdeck/internal/engines"
 	"github.com/0aub/fleetdeck/internal/fleet"
 	"github.com/0aub/fleetdeck/internal/hub"
 	"github.com/0aub/fleetdeck/internal/launch"
@@ -31,6 +32,19 @@ type Runner interface {
 type Live struct{ Cfg config.Config }
 
 func (l Live) Deliver(t deliver.Target, text string) error {
+	if engines.IsTurnBased(t.Engine) {
+		if err := engines.CheckBinary(l.Cfg, t.Engine); err != nil {
+			return err
+		}
+		return engines.EnqueueTurn(launch.Self(), t.Name, engines.TurnItem{
+			From:     t.From,
+			By:       t.By,
+			Text:     t.RawText,
+			Wrapped:  text,
+			ReportTo: t.Parent,
+			At:       time.Now().UTC(),
+		})
+	}
 	return deliver.Send(t, text, deliver.Options{ClaudeBin: launch.ClaudeBin(l.Cfg), Model: l.Cfg.RelayModel})
 }
 func (l Live) Start(s launch.Session, p string) error   { return launch.Start(l.Cfg, s, p) }
@@ -103,7 +117,13 @@ func handle(r hub.Request, e fleet.Entry, ctl hub.Controllers, cfg config.Config
 		return hub.Refused, fmt.Sprintf("%s may not reach %s", r.From, e.Name)
 	}
 	m, managed := reg.ByID(e.ID)
-	sess := launch.Session{Name: e.Name, ID: e.ID, Cwd: e.Cwd, Color: e.Color}
+	eng := e.EngineName()
+	sandbox, parent := e.Sandbox, e.Parent
+	if managed {
+		eng = m.EngineName()
+		sandbox, parent = m.Sandbox, m.Parent
+	}
+	sess := launch.Session{Name: e.Name, ID: e.ID, Cwd: e.Cwd, Color: e.Color, Parent: parent, Engine: eng, Sandbox: sandbox}
 
 	switch r.Action {
 	case hub.ActMessage, hub.ActNudge:
@@ -112,6 +132,29 @@ func handle(r hub.Request, e fleet.Entry, ctl hub.Controllers, cfg config.Config
 			text = hub.NudgeText
 		}
 		wrapped := deliver.Wrap(r.Who(), text)
+		if engines.IsTurnBased(eng) {
+			if !managed {
+				return hub.Refused, fmt.Sprintf("adopt %s first so fleetdeck can run %s turns on it (fleetdeck adopt %s)", e.Name, engines.Label(eng), e.Name)
+			}
+			busy := engines.ActiveTurnPID(m.Name) > 0
+			if m.Paused || !m.Started {
+				m.Paused = false
+				m.Started = true
+				_ = reg.Save()
+			}
+			target := deliver.Target{
+				Name: m.Name, ID: m.ID, Cwd: m.Cwd,
+				Engine: eng, Sandbox: m.Sandbox, Parent: m.Parent,
+				From: r.From, By: r.By, RawText: text,
+			}
+			if err := run.Deliver(target, wrapped); err != nil {
+				return hub.Failed, err.Error()
+			}
+			if busy {
+				return hub.Delivered, "queued for next turn"
+			}
+			return hub.Delivered, "turn started"
+		}
 		if e.State == fleet.Stopped {
 			if managed && !m.Paused {
 				if err := run.Start(sess, wrapped); err != nil {
@@ -125,7 +168,7 @@ func handle(r hub.Request, e fleet.Entry, ctl hub.Controllers, cfg config.Config
 		if !managed && e.Title != "" {
 			name = e.Title
 		}
-		if err := run.Deliver(deliver.Target{Name: name, ID: e.ID, Cwd: e.Cwd}, wrapped); err != nil {
+		if err := run.Deliver(deliver.Target{Name: name, ID: e.ID, Cwd: e.Cwd, From: r.From, By: r.By, RawText: text}, wrapped); err != nil {
 			return hub.Failed, err.Error()
 		}
 		return hub.Delivered, ""
@@ -136,8 +179,11 @@ func handle(r hub.Request, e fleet.Entry, ctl hub.Controllers, cfg config.Config
 		if err := run.Restart(sess, cfg.RestoreMessage); err != nil {
 			return hub.Failed, err.Error()
 		}
-		if m.Paused {
+		if m.Paused || (engines.IsTurnBased(eng) && !m.Started) {
 			m.Paused = false
+			if engines.IsTurnBased(eng) {
+				m.Started = true
+			}
 			_ = reg.Save()
 		}
 		return hub.Delivered, "restarted"
@@ -163,8 +209,8 @@ func handle(r hub.Request, e fleet.Entry, ctl hub.Controllers, cfg config.Config
 }
 
 // Rename renames a managed session on this machine: its entry, its
-// children's lead, and its note file. A running session keeps the name
-// Claude shows until it restarts.
+// children's lead, and its note file. A running Claude session keeps the
+// name Claude shows until it restarts.
 func Rename(reg *fleet.Registry, old, name string, running bool) (string, string) {
 	name = strings.ToLower(strings.TrimSpace(name))
 	m, err := reg.Rename(old, name)
@@ -175,10 +221,48 @@ func Rename(reg *fleet.Registry, old, name string, running bool) (string, string
 		return hub.Failed, err.Error()
 	}
 	note.Move(m.Cwd, old, name)
-	if running {
+	engines.MoveSessionFiles(old, name)
+	if running && !engines.IsTurnBased(m.Engine) {
 		return hub.Delivered, "renamed " + old + " to " + name + "; Claude shows the new name after its next restart"
 	}
 	return hub.Delivered, "renamed " + old + " to " + name
+}
+
+// FormatWorkerReport formats a completed headless worker turn's reply and
+// status note into a concise message for its parent lead.
+func FormatWorkerReport(workerName, engine, reply string, turnErr error, n *note.Note) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Report from worker %s (%s):\n\n", workerName, engines.Label(engine))
+	switch {
+	case turnErr != nil && strings.TrimSpace(reply) == "":
+		fmt.Fprintf(&b, "Turn failed: %v", turnErr)
+	case turnErr != nil:
+		fmt.Fprintf(&b, "%s\n\n(turn ended with error: %v)", clipReport(reply, 4000), turnErr)
+	case strings.TrimSpace(reply) == "":
+		b.WriteString("(finished turn with no text reply)")
+	default:
+		b.WriteString(clipReport(reply, 4000))
+	}
+	if n != nil {
+		fmt.Fprintf(&b, "\n\nStatus note (%s):\ndoing: %s\nstuck: %s\nneeds: %s",
+			workerName, orNone(n.Doing), orNone(n.Stuck), orNone(n.Needs))
+	}
+	return b.String()
+}
+
+func clipReport(s string, maxRunes int) string {
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > maxRunes {
+		return string(r[:maxRunes]) + "\n[clipped]"
+	}
+	return s
+}
+
+func orNone(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "nothing"
+	}
+	return s
 }
 
 // Do carries out one action right away for a session on this machine, with

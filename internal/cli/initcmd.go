@@ -13,6 +13,7 @@ import (
 	"github.com/0aub/fleetdeck/internal/config"
 	"github.com/0aub/fleetdeck/internal/connect"
 	"github.com/0aub/fleetdeck/internal/daemon"
+	"github.com/0aub/fleetdeck/internal/engines"
 	"github.com/0aub/fleetdeck/internal/fleet"
 	"github.com/0aub/fleetdeck/internal/launch"
 	"github.com/0aub/fleetdeck/internal/ui"
@@ -139,7 +140,11 @@ func cmdInit(args []string) error {
 		for _, i := range picks {
 			e := candidates[i]
 			name := st.reg.SuggestName(e.Title, e.Project)
-			if err := st.reg.Add(fleet.Managed{Name: name, ID: e.ID, Cwd: e.Cwd}); err != nil {
+			eng := ""
+			if e.Engine != "" && e.Engine != engines.EngineClaude {
+				eng = e.Engine
+			}
+			if err := st.reg.Add(fleet.Managed{Name: name, ID: e.ID, Cwd: e.Cwd, Engine: eng, Started: engines.IsTurnBased(eng)}); err != nil {
 				fmt.Println(ui.Fg(ui.Yellow, "      "+name+": "+err.Error()))
 				continue
 			}
@@ -174,6 +179,29 @@ func cmdInit(args []string) error {
 			fmt.Println(ui.Fg(ui.Red, "    "+err.Error()))
 		} else {
 			fmt.Printf("    %s added to Claude Code\n", ui.Fg(ui.Green, "✓"))
+		}
+	}
+
+	if _, _, hasAgy := engines.Installed(cfg, engines.EngineAgy); hasAgy {
+		if connect.AntigravityConnected() {
+			fmt.Println("    Antigravity CLI is already connected")
+		} else if yes(in, "Add fleetdeck to Antigravity CLI (agy)", true) {
+			if _, err := connect.Antigravity(connect.AntigravityConfigPath(), connect.LocalEntryFor("")); err != nil {
+				fmt.Println(ui.Fg(ui.Red, "    "+err.Error()))
+			} else {
+				fmt.Printf("    %s added to Antigravity CLI\n", ui.Fg(ui.Green, "✓"))
+			}
+		}
+	}
+	if _, _, hasCodex := engines.Installed(cfg, engines.EngineCodex); hasCodex {
+		if connect.CodexConnected(connect.CodexConfigPath()) {
+			fmt.Println("    Codex CLI is already connected")
+		} else if yes(in, "Add fleetdeck to Codex CLI", true) {
+			if _, err := connect.Codex(connect.CodexConfigPath(), connect.LocalEntryFor("")); err != nil {
+				fmt.Println(ui.Fg(ui.Red, "    "+err.Error()))
+			} else {
+				fmt.Printf("    %s added to Codex CLI\n", ui.Fg(ui.Green, "✓"))
+			}
 		}
 	}
 

@@ -10,7 +10,9 @@ import (
 
 	"github.com/0aub/fleetdeck/internal/actions"
 	"github.com/0aub/fleetdeck/internal/config"
+	"github.com/0aub/fleetdeck/internal/engines"
 	"github.com/0aub/fleetdeck/internal/fleet"
+	"github.com/0aub/fleetdeck/internal/gateway"
 	"github.com/0aub/fleetdeck/internal/hub"
 	"github.com/0aub/fleetdeck/internal/launch"
 	"github.com/0aub/fleetdeck/internal/mcp"
@@ -82,10 +84,11 @@ func mcpServer(from, as string) *mcp.Server {
 	srv := &mcp.Server{
 		Name:    "fleetdeck",
 		Version: Version,
-		Instructions: "fleetdeck shows the user's Claude Code sessions on all their machines and lets you steer them. " +
+		Instructions: "fleetdeck shows the user's coding sessions (Claude Code, OpenAI Codex, and Google Antigravity) on all their machines and lets you steer them. " +
 			"Start with fleet_board. Sessions marked waiting are asking the user something: tell the user, or answer if you know what the user wants. " +
+			"Codex and Antigravity workers run headless turns when messaged and report their reply and status note back to their lead automatically. " +
 			"Messages you send reach the session marked as coming from you, never as the user's approval. " +
-			"In every action, set from to your role in a few words (for example \"lead architect\"), so the session and the user know who asked. " +
+			"In every action, set from to your role in a few words (for example \"lead architect\" or \"Meta Muse\"), so the session and the user know who asked. " +
 			"Actions on another machine are carried out on that machine's next sync, within about a minute; check them with fleet_requests.",
 		Tools: []mcp.Tool{
 			{Name: "fleet_board", Description: "Every session you can reach: machine, project, state (working, waiting, idle, closed, disconnected) and the start of its latest reply. Waiting sessions come first.",
@@ -139,6 +142,14 @@ func appName(client string) string {
 		return "Claude desktop"
 	case strings.Contains(c, "claude-code"):
 		return "Claude Code"
+	case c == "agy", strings.Contains(c, "antigravity"):
+		return "Antigravity"
+	case strings.Contains(c, "codex"):
+		return "Codex"
+	case strings.Contains(c, "muse"):
+		return "Meta Muse"
+	case strings.Contains(c, "hermes"):
+		return "Hermes"
 	}
 	return client
 }
@@ -224,7 +235,15 @@ func boardText(all []fleet.Entry, now, fetched time.Time, fleetWide bool) string
 		if !e.Managed {
 			managed = ", not managed"
 		}
-		fmt.Fprintf(&b, "- %s (%s, %s %s%s): %s\n", e.Name, e.Machine, e.State.Label(), ago(e.LastActivity, now), managed, latest)
+		role := ""
+		if r := e.Role(); r != "" {
+			role = ", " + r
+		}
+		eng := ""
+		if b := engines.Badge(e.Engine); b != "" {
+			eng = ", " + b
+		}
+		fmt.Fprintf(&b, "- %s (%s%s%s, %s %s%s): %s\n", e.Name, e.Machine, eng, role, e.State.Label(), ago(e.LastActivity, now), managed, latest)
 	}
 	var waiting []fleet.Entry
 	for _, e := range all {
@@ -266,8 +285,14 @@ func (t *mcpTools) session(a map[string]any) (string, error) {
 		return "", fmt.Errorf("no session %q that you can reach (see fleet_board)", mcp.Str(a, "session"))
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\nmachine: %s\nproject: %s\nstate: %s (last activity %s)\nmanaged: %v\n",
-		e.Name, e.Machine, e.Project, e.State.Label(), ago(e.LastActivity, v.st.now), e.Managed)
+	fmt.Fprintf(&b, "%s\nmachine: %s\nproject: %s\nengine: %s\nstate: %s (last activity %s)\nmanaged: %v\n",
+		e.Name, e.Machine, e.Project, engines.Effective(e.Engine), e.State.Label(), ago(e.LastActivity, v.st.now), e.Managed)
+	if r := e.Role(); r != "" {
+		fmt.Fprintf(&b, "role: %s\n", r)
+	}
+	if e.Note != nil {
+		fmt.Fprintf(&b, "doing: %s\nstuck: %s\nneeds: %s\n", e.Note.Doing, e.Note.Stuck, e.Note.Needs)
+	}
 	if len(e.Touches) > 0 {
 		fmt.Fprintf(&b, "also touches: %s\n", strings.Join(e.Touches, ", "))
 	}
@@ -388,6 +413,22 @@ func mcpConfig(as string) error {
 	fmt.Println(ui.Bold("  Claude Code"))
 	cc := "claude mcp add --scope user fleetdeck -- " + launch.ShellJoin(append([]string{launch.Self()}, cargsFor(as)...))
 	fmt.Println("  " + cc)
+	fmt.Println()
+	fmt.Println(ui.Bold("  Antigravity CLI (agy)"))
+	agyCmd := "agy mcp add fleetdeck -- " + launch.ShellJoin(append([]string{launch.Self()}, cargsFor(as)...))
+	fmt.Println("  " + agyCmd)
+	fmt.Println(ui.Dim("  Or let fleetdeck do it: fleetdeck connect agy"))
+	fmt.Println()
+	fmt.Println(ui.Bold("  Codex CLI"))
+	fmt.Println("  fleetdeck connect codex")
+	fmt.Println()
+	fmt.Println(ui.Bold("  Meta Muse & Personal Agents (HTTP OpenAPI / Streamable HTTP MCP)"))
+	serveCmd := "fleetdeck serve"
+	if as != "" {
+		serveCmd += " --as " + as
+	}
+	fmt.Println("  " + serveCmd + ui.Dim("   # REST + /openapi.json + POST /mcp on "+gateway.DefaultListen))
+	fmt.Println("  " + ui.Dim("Zero-server cloud GitHub connector spec: fleetdeck serve --openapi-github"))
 	fmt.Println()
 	if as == "" {
 		fmt.Println(ui.Dim("  Without --as, the chat acts as you and can reach every session. To limit it, add a controller"))

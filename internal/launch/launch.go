@@ -13,10 +13,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/0aub/fleetdeck/internal/claude"
 	"github.com/0aub/fleetdeck/internal/config"
+	"github.com/0aub/fleetdeck/internal/engines"
 )
 
 // Session is what the launcher needs to know about a managed session.
@@ -27,20 +29,56 @@ type Session struct {
 	Color string // tab color, "#RRGGBB"
 	// Parent is the lead this session works under; empty for a lead.
 	Parent string
+	// Engine is "claude" (default when empty), "codex", or "agy".
+	Engine string
+	// Sandbox sets the permission level for headless workers.
+	Sandbox string
 }
 
 // ErrRunning means the session already has a live process.
 var ErrRunning = errors.New("already running")
 
-// Running reports whether the session has a live process.
+// Running reports whether a Claude Code session has a live process.
 func Running(id string) bool {
 	_, ok := claude.FindRunning(config.ClaudeDir()).ByID[id]
 	return ok
 }
 
+// RunningSession reports whether session s currently has a live process.
+func RunningSession(s Session) bool {
+	if engines.IsTurnBased(s.Engine) {
+		if engines.ActiveTurnPID(s.Name) > 0 {
+			return true
+		}
+		_, ok := engines.FindRunning(s.Engine).ByID[s.ID]
+		return ok
+	}
+	return Running(s.ID)
+}
+
 // Start opens the session. prompt, when not empty, is sent as its first
 // message (for example the restore message after a crash).
 func Start(cfg config.Config, s Session, prompt string) error {
+	if engines.IsTurnBased(s.Engine) {
+		if err := engines.CheckBinary(cfg, s.Engine); err != nil {
+			return err
+		}
+		clearClosing(s.ID)
+		note.EnsureInitial(s.Cwd, s.Name, "ready for first brief")
+		if p := strings.TrimSpace(prompt); p != "" {
+			return engines.EnqueueTurn(Self(), s.Name, engines.TurnItem{
+				From:     "fleetdeck@" + cfg.Machine,
+				Text:     p,
+				Wrapped:  p,
+				ReportTo: s.Parent,
+				At:       time.Now().UTC(),
+			})
+		}
+		if engines.HasPendingInbox(s.Name) {
+			return engines.EnsureTurnWorker(Self(), s.Name)
+		}
+		return nil
+	}
 	if Running(s.ID) {
 		return ErrRunning
 	}
@@ -63,6 +101,9 @@ func Start(cfg config.Config, s Session, prompt string) error {
 // closes quietly and the daemon knows the stop was on purpose.
 func Stop(cfg config.Config, s Session) error {
 	markClosing(s.ID)
+	if engines.IsTurnBased(s.Engine) {
+		return engines.StopTurn(s.Name)
+	}
 	if cfg.Launch == config.LaunchBackground {
 		if out, err := exec.Command(ClaudeBin(cfg), "stop", s.ID).CombinedOutput(); err == nil {
 			return nil
@@ -88,6 +129,9 @@ func Stop(cfg config.Config, s Session) error {
 func Restart(cfg config.Config, s Session, prompt string) error {
 	if err := Stop(cfg, s); err != nil {
 		return err
+	}
+	if engines.IsTurnBased(s.Engine) {
+		return Start(cfg, s, prompt)
 	}
 	for i := 0; i < 30 && Running(s.ID); i++ {
 		time.Sleep(time.Second)

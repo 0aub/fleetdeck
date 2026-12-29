@@ -40,7 +40,11 @@ func TestControllerChecks(t *testing.T) {
 	if CheckControllerName("duet") != nil || CheckControllerName("Duet Bot") == nil || CheckControllerName("fleetdeck-x") == nil {
 		t.Error("controller name rules wrong")
 	}
-	if CheckScope("web-*") != nil || CheckScope("!project:x") != nil || CheckScope("[") == nil || CheckScope("!") == nil {
+	if CheckScope("web-*") != nil || CheckScope("!project:x") != nil || CheckScope("engine:codex") != nil || CheckScope("!engine:agy") != nil || CheckScope("[") == nil || CheckScope("!") == nil {
 		t.Error("scope rules wrong")
+	}
+	ec := Controllers{Controllers: map[string]Controller{"codex-only": {Scope: []string{"engine:codex"}}}}
+	if !ec.Allows("codex-only", fleet.Entry{Name: "w1", Engine: "codex"}) || ec.Allows("codex-only", fleet.Entry{Name: "l1"}) {
+		t.Error("engine scope matching failed")
 	}
 }

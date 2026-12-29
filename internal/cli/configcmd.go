@@ -32,6 +32,11 @@ func cmdConfig(args []string) error {
 			update = "off"
 		}
 		fmt.Printf("  %s%s\n", label("claude-update"), update)
+		fmt.Printf("  %s%s\n", label("codex"), orDefault(cfg.CodexBin, "from PATH"))
+		fmt.Printf("  %s%s\n", label("codex-args"), orDefault(strings.Join(cfg.CodexArgs, " "), "-"))
+		fmt.Printf("  %s%s\n", label("agy"), orDefault(cfg.AgyBin, "from PATH"))
+		fmt.Printf("  %s%s\n", label("agy-args"), orDefault(strings.Join(cfg.AgyArgs, " "), "-"))
+		fmt.Printf("  %s%s\n", label("listen"), orDefault(cfg.ListenAddr, "127.0.0.1:8420"))
 		fmt.Printf("  %s%s\n", label("file"), ui.Dim(config.Path()))
 		return nil
 	}
@@ -39,7 +44,7 @@ func cmdConfig(args []string) error {
 		return cmdColor(args[1:])
 	}
 	if len(args) != 2 {
-		return usagef(`usage: fleetdeck config [machine NAME | sharing full|status | recent-days N | time-zone ZONE | launch tabs|background | claude-args "FLAGS" | claude PATH | claude-update on|off | color PROJECT COLOR]`)
+		return usagef(`usage: fleetdeck config [machine NAME | sharing full|status | recent-days N | time-zone ZONE | launch tabs|background | claude-args "FLAGS" | claude PATH | claude-update on|off | codex PATH | codex-args "FLAGS" | agy PATH | agy-args "FLAGS" | listen ADDR | color PROJECT COLOR]`)
 	}
 	key, val := args[0], strings.TrimSpace(args[1])
 	switch key {
@@ -86,8 +91,18 @@ func cmdConfig(args []string) error {
 			return usagef("claude-update is on or off")
 		}
 		cfg.SkipClaudeUpdate = val == "off"
+	case "codex":
+		cfg.CodexBin = val
+	case "codex-args":
+		cfg.CodexArgs = strings.Fields(val)
+	case "agy", "antigravity":
+		cfg.AgyBin = val
+	case "agy-args":
+		cfg.AgyArgs = strings.Fields(val)
+	case "listen":
+		cfg.ListenAddr = val
 	default:
-		return usagef("unknown setting %q (machine, sharing, recent-days, launch, claude-args, claude, claude-update)", key)
+		return usagef("unknown setting %q (machine, sharing, recent-days, launch, claude-args, claude, claude-update, codex, codex-args, agy, agy-args, listen)", key)
 	}
 	if err := cfg.Save(); err != nil {
 		return err

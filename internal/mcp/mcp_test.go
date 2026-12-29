@@ -62,3 +62,25 @@ func TestServe(t *testing.T) {
 		t.Errorf("errors: %s / %s", lines[5], lines[6])
 	}
 }
+
+func TestHandleJSONStreamableHTTP(t *testing.T) {
+	s := &Server{Name: "fleetdeck", Version: "v1", Tools: []Tool{
+		{Name: "echo", Description: "echo", InputSchema: Schema(map[string]string{"text": "msg"}),
+			Run: func(a map[string]any) (string, error) { return "got " + Str(a, "text"), nil }},
+	}}
+	// Notification returns 202 Accepted with empty body.
+	if resp, code := s.HandleJSON([]byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)); code != 202 || len(resp) != 0 {
+		t.Fatalf("notification: %d %s", code, resp)
+	}
+	// Single call returns 200 OK.
+	resp, code := s.HandleJSON([]byte(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"echo","arguments":{"text":"muse"}}}`))
+	if code != 200 || !strings.Contains(string(resp), "got muse") {
+		t.Fatalf("single call: %d %s", code, resp)
+	}
+	// Batch call returns JSON array of responses (excluding notifications).
+	batch := `[{"jsonrpc":"2.0","method":"notifications/initialized"},{"jsonrpc":"2.0","id":8,"method":"ping"}]`
+	resp, code = s.HandleJSON([]byte(batch))
+	if code != 200 || !strings.HasPrefix(string(resp), "[") {
+		t.Fatalf("batch: %d %s", code, resp)
+	}
+}

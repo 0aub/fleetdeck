@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/0aub/fleetdeck/internal/config"
+	"github.com/0aub/fleetdeck/internal/engines"
 )
 
 // Managed is a session you adopted: fleetdeck gives it a name, keeps it
@@ -32,6 +33,17 @@ type Managed struct {
 	// running then keeps its old note file until it restarts, so the board
 	// reads whichever of the two is newer.
 	PrevName string `json:"prev_name,omitempty"`
+	// Engine is "claude" (default when empty), "codex", or "agy".
+	Engine string `json:"engine,omitempty"`
+	// Sandbox sets the permission level for headless workers ("safe", "read-only", "off").
+	Sandbox string `json:"sandbox,omitempty"`
+	// Started marks a turn-based worker (codex or agy) as ready for briefs.
+	Started bool `json:"started,omitempty"`
+}
+
+// EngineName returns the canonical engine name ("claude" when empty).
+func (m Managed) EngineName() string {
+	return engines.Effective(m.Engine)
 }
 
 // Registry is the list of managed sessions on this machine, stored as

@@ -14,6 +14,7 @@ import (
 	"github.com/0aub/fleetdeck/internal/actions"
 	"github.com/0aub/fleetdeck/internal/config"
 	"github.com/0aub/fleetdeck/internal/connect"
+	"github.com/0aub/fleetdeck/internal/engines"
 	"github.com/0aub/fleetdeck/internal/fleet"
 	"github.com/0aub/fleetdeck/internal/hub"
 	"github.com/0aub/fleetdeck/internal/launch"
@@ -142,7 +143,11 @@ func cmdAdopt(args []string) error {
 			}
 		}
 	}
-	m := fleet.Managed{Name: name, ID: e.ID, Cwd: e.Cwd, Project: opts["project"]}
+	eng := ""
+	if e.Engine != "" && e.Engine != engines.EngineClaude {
+		eng = e.Engine
+	}
+	m := fleet.Managed{Name: name, ID: e.ID, Cwd: e.Cwd, Project: opts["project"], Engine: eng, Started: engines.IsTurnBased(eng)}
 	if err := st.reg.Add(m); err != nil {
 		return err
 	}
@@ -168,7 +173,14 @@ func cmdRemove(args []string) error {
 	if err := reg.Save(); err != nil {
 		return err
 	}
-	fmt.Printf("  %s %s is no longer managed. The conversation is kept (claude --resume %s).\n", ui.Fg(ui.Green, "✓"), m.Name, m.ID)
+	resumeHint := "claude --resume " + m.ID
+	switch m.EngineName() {
+	case engines.EngineCodex:
+		resumeHint = "codex resume " + m.ID
+	case engines.EngineAgy:
+		resumeHint = "agy --conversation " + m.ID
+	}
+	fmt.Printf("  %s %s is no longer managed. The conversation is kept (%s).\n", ui.Fg(ui.Green, "✓"), m.Name, resumeHint)
 	return nil
 }
 
@@ -180,8 +192,19 @@ func cmdNew(args []string) error {
 		return err
 	}
 	if len(pos) != 2 {
-		return usagef("usage: fleetdeck new NAME FOLDER [--under LEAD] [--project NAME] [--prompt TEXT]\n" +
-			"  Without --under, the new session is a lead. --project names its project when the folder's name isn't it.")
+		return usagef("usage: fleetdeck new NAME FOLDER [--engine claude|codex|agy] [--sandbox safe|read-only|off] [--under LEAD] [--project NAME] [--prompt TEXT]\n" +
+			"  Without --under, the new session is a lead. --engine picks claude (default), codex, or agy.")
+	}
+	eng, err := engines.Normalize(opts["engine"])
+	if err != nil {
+		return usagef("%s", err)
+	}
+	sandbox := ""
+	if opts["sandbox"] != "" || engines.IsTurnBased(eng) {
+		sandbox, err = engines.NormalizeSandbox(opts["sandbox"])
+		if err != nil {
+			return usagef("%s", err)
+		}
 	}
 	// names are lowercase; take "Web-Lead" as "web-lead" instead of refusing it
 	name, dir := strings.ToLower(pos[0]), expandHome(pos[1])
@@ -214,7 +237,22 @@ func cmdNew(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := reg.Add(fleet.Managed{Name: name, ID: id, Cwd: dir, Parent: lead, Project: project, Added: time.Now()}); err != nil {
+	storedEng := ""
+	if eng != engines.EngineClaude {
+		storedEng = eng
+	}
+	managed := fleet.Managed{
+		Name:    name,
+		ID:      id,
+		Cwd:     dir,
+		Parent:  lead,
+		Project: project,
+		Engine:  storedEng,
+		Sandbox: sandbox,
+		Started: engines.IsTurnBased(eng),
+		Added:   time.Now(),
+	}
+	if err := reg.Add(managed); err != nil {
 		return err
 	}
 	if err := reg.Save(); err != nil {
@@ -224,7 +262,11 @@ func cmdNew(args []string) error {
 	if lead != "" {
 		role = "under " + lead
 	}
-	fmt.Printf("  %s %s is a new managed session in %s, %s\n", ui.Fg(ui.Green, "✓"), ui.Bold(name), ui.Dim(dir), role)
+	engLabel := ""
+	if eng != engines.EngineClaude {
+		engLabel = " (" + engines.Label(eng) + ", sandbox " + sandbox + ")"
+	}
+	fmt.Printf("  %s %s%s is a new managed session in %s, %s\n", ui.Fg(ui.Green, "✓"), ui.Bold(name), engLabel, ui.Dim(dir), role)
 
 	st, err := loadState()
 	if err != nil {
@@ -234,7 +276,12 @@ func cmdNew(args []string) error {
 	if err != nil {
 		return err
 	}
-	ensureTeamTools(st.cfg)
+	if eng == engines.EngineClaude || lead != "" {
+		ensureTeamTools(st.cfg)
+	}
+	if eng == engines.EngineAgy && lead == "" && !connect.AntigravityConnected() {
+		_, _ = connect.Antigravity(connect.AntigravityConfigPath(), connect.LocalEntryFor(""))
+	}
 	if err := launch.Start(st.cfg, launchSession(m, e), opts["prompt"]); err != nil {
 		return err
 	}
@@ -324,7 +371,8 @@ func cmdRename(args []string) error {
 		return err
 	}
 	if m, ok := st.reg.ByName(old); ok {
-		result, detail := actions.Rename(st.reg, old, name, launch.Running(m.ID))
+		e, _ := fleet.Find(st.entries, m.ID)
+		result, detail := actions.Rename(st.reg, old, name, launch.RunningSession(launchSession(m, e)))
 		if result != hub.Delivered {
 			return errors.New(detail)
 		}
@@ -395,7 +443,7 @@ func cmdParent(args []string) error {
 	} else {
 		fmt.Printf("  %s %s works under %s\n", ui.Fg(ui.Green, "✓"), m.Name, lead)
 	}
-	if launch.Running(m.ID) {
+	if launch.Running(m.ID) && !engines.IsTurnBased(m.Engine) {
 		fmt.Println(ui.Dim("  it learns its new role when it restarts: fleetdeck restart " + m.Name))
 	}
 	return nil

@@ -14,6 +14,7 @@ import (
 
 	"github.com/0aub/fleetdeck/internal/actions"
 	"github.com/0aub/fleetdeck/internal/daemon"
+	"github.com/0aub/fleetdeck/internal/engines"
 	"github.com/0aub/fleetdeck/internal/fleet"
 	"github.com/0aub/fleetdeck/internal/hub"
 	"github.com/0aub/fleetdeck/internal/launch"
@@ -412,6 +413,9 @@ func tuiAct(st *state, e fleet.Entry, action, text string) (string, error) {
 			return "", err
 		}
 		m.Paused = false
+		if engines.IsTurnBased(m.Engine) {
+			m.Started = true
+		}
 		return "started " + e.Name, st.reg.Save()
 	}
 	res := actions.Do(me, by, action, text, e, hub.Controllers{}, st.cfg, st.reg, actions.Live{Cfg: st.cfg})
@@ -584,6 +588,13 @@ func (t *tui) list(w, height int) []string {
 		if !t.sessionsPage {
 			detail, needsYou = mapDetail(e)
 		}
+		if b := engines.Badge(e.Engine); b != "" {
+			if detail != "" {
+				detail = "[" + b + "] " + detail
+			} else {
+				detail = "[" + b + "]"
+			}
+		}
 		if r.kind == fleet.SectionClosed || r.kind == fleet.SectionArchived {
 			detail = e.Project + " · " + detail // these sections mix projects
 		}
@@ -625,6 +636,12 @@ func (t *tui) detail(w, height int) []string {
 	add("  " + ui.Fg(ui.Hex(e.Color), ui.BarGlyph) + " " + ui.Bold(e.Name) + "  " + ui.Fg(stateRGB(e.State), e.State.Label()) +
 		ui.Dim(" · "+ago(e.LastActivity, time.Now())))
 	meta := []string{"project " + e.Project, e.Machine}
+	if e.Engine != "" && e.Engine != engines.EngineClaude {
+		meta = append(meta, engines.Label(e.Engine))
+		if e.Sandbox != "" {
+			meta = append(meta, "sandbox "+e.Sandbox)
+		}
+	}
 	if e.Managed {
 		meta = append(meta, "managed")
 	} else {
@@ -843,7 +860,11 @@ func (t *tui) adopt() {
 		return
 	}
 	name := t.st.reg.SuggestName(e.Title, e.Project)
-	if err := t.st.reg.Add(fleet.Managed{Name: name, ID: e.ID, Cwd: e.Cwd}); err != nil {
+	eng := ""
+	if e.Engine != "" && e.Engine != engines.EngineClaude {
+		eng = e.Engine
+	}
+	if err := t.st.reg.Add(fleet.Managed{Name: name, ID: e.ID, Cwd: e.Cwd, Engine: eng, Started: engines.IsTurnBased(eng)}); err != nil {
 		t.setStatus("✗ " + err.Error())
 		return
 	}

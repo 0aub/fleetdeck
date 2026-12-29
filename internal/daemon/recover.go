@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/0aub/fleetdeck/internal/config"
+	"github.com/0aub/fleetdeck/internal/engines"
 	"github.com/0aub/fleetdeck/internal/fleet"
 	"github.com/0aub/fleetdeck/internal/launch"
 )
@@ -54,8 +55,17 @@ type Recovery struct {
 // Check runs one recovery pass and returns what it did, one line per
 // session.
 func (r *Recovery) Check(cfg config.Config, reg *fleet.Registry, now time.Time) []string {
+	var out []string
+	// Resume draining any interrupted turn queues for unpaused turn-based workers.
+	for _, m := range reg.Sessions {
+		if engines.IsTurnBased(m.Engine) && !m.Paused && engines.HasPendingInbox(m.Name) && engines.ActiveTurnPID(m.Name) == 0 {
+			if err := engines.EnsureTurnWorker(launch.Self(), m.Name); err == nil {
+				out = append(out, m.Name+": resumed queued turn")
+			}
+		}
+	}
 	if cfg.Launch != config.LaunchBackground {
-		return nil
+		return out
 	}
 	if r.seen == nil {
 		r.seen = map[string]bool{}
@@ -70,8 +80,10 @@ func (r *Recovery) Check(cfg config.Config, reg *fleet.Registry, now time.Time) 
 	if onPurpose == nil {
 		onPurpose = launch.WasStoppedOnPurpose
 	}
-	var out []string
 	for _, m := range reg.Sessions {
+		if engines.IsTurnBased(m.Engine) {
+			continue
+		}
 		if running(m.ID) {
 			r.seen[m.ID] = true
 			continue

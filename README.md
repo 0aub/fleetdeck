@@ -1,7 +1,8 @@
 # fleetdeck
 
-**One map of every Claude Code session on every machine you own: what each
-one is doing, what blocks it, and what it needs from you.**
+**One map of every Claude Code, Codex, and Antigravity session on every
+machine you own: what each one is doing, what blocks it, and what it needs
+from you.**
 
 <p align="center"><img src="docs/images/app.png" width="860" alt="the fleetdeck map: projects with their lead sessions and children, each with its state and its own note"></p>
 
@@ -64,12 +65,22 @@ sign-in for you.
 
 ## Leads and children
 
-**A new project.** Make its lead, then a child under it:
+**A new project.** Make its lead, then workers under it (Claude Code,
+OpenAI Codex, or Google Antigravity):
 
 ```sh
 fleetdeck new app-lead ~/code/my-app
 fleetdeck new web-review ~/code/my-app --under app-lead
+fleetdeck new api-codex ~/code/my-app --engine codex --under app-lead
+fleetdeck new ui-agy ~/code/my-app --engine agy --under app-lead
 ```
+
+Codex (`--engine codex`) and Antigravity (`--engine agy`) workers run
+headless turns in the background with no extra terminal windows, keep the
+same conversation ID across briefs and restarts, maintain their status
+notes, and **forward their replies back to their lead automatically**. Use
+`--sandbox safe` (the default: workspace edits only, no network),
+`--sandbox read-only` (for code review workers), or `--sandbox off`.
 
 **Sessions you already have.** Manage them with `a` in the app, then put
 each one under its lead:
@@ -137,22 +148,49 @@ sessions directly, because each one runs Remote Control under its name.
 Allow Duet access to your Claude Code sessions once, then ask: "Which of my
 sessions need me?"
 
-**A Claude chat with the fleet tools:**
+**A chat or CLI with the fleet tools:**
 
 ```sh
 fleetdeck connect desktop        # the Claude desktop app
 fleetdeck connect claude-code    # Claude Code
+fleetdeck connect agy            # Google Antigravity CLI
+fleetdeck connect codex          # OpenAI Codex CLI
 ```
 
 Restart the app, and its chats can read the map and message, nudge or
-restart any session. To use them from your phone, open the chat in the
-desktop app once, choose **+ > Add folder**, and pick the `fleetdeck-link`
-folder that `connect desktop` made.
+restart any session. To use them from your phone in Claude, open the chat in
+the desktop app once, choose **+ > Add folder**, and pick the
+`fleetdeck-link` folder that `connect desktop` made.
+
+## From Meta Muse or any personal agent
+
+Any personal AI agent (Meta Muse, Hermes, OpenClaw, ChatGPT Actions, or
+mobile shortcuts) can see and steer your sessions in two ways, without
+affecting Claude Duet:
+
+1. **Zero-server Cloud Mode (through your private GitHub hub, no open ports):**
+   ```sh
+   fleetdeck controller add muse "*-lead"   # or "*" for all sessions
+   fleetdeck controller prompt muse
+   fleetdeck serve --openapi-github --as muse > fleetdeck-github-openapi.json
+   ```
+   Give Meta Muse a fine-grained GitHub token scoped only to your private hub
+   repo (`Contents: Read & Write`) and import `fleetdeck-github-openapi.json`
+   as a Custom Connector (or use its GitHub connector with the prompt).
+
+2. **Live Real-Time Gateway (REST + OpenAPI 3.1 + Streamable HTTP MCP):**
+   ```sh
+   fleetdeck serve --as muse
+   ```
+   Serves `/api/v1/*`, `/openapi.json` (ready for Meta Muse Custom Connectors
+   over Tailscale Funnel or Cloudflare Tunnel), and `POST /mcp` (Streamable
+   HTTP MCP), protected by a 256-bit Bearer token in
+   `~/.config/fleetdeck/api-token`.
 
 ## Commands
 
 ```
-Setup      init · connect · hub · autostart
+Setup      init · connect · serve · hub · autostart
 Sessions   status · new · adopt · parent · rename · rm · up · start · stop · restart · send · nudge
 Upkeep     doctor · update · config · controller · daemon · version · help
 ```

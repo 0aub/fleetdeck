@@ -35,30 +35,36 @@ the board and status branches. Ignore it: those branches hold live data that
 fleetdeck replaces every minute, and are never merged.
 `
 
-// ControllerGuide is CONTROLLER.md: the instructions a Claude chat follows
-// to see and steer sessions through the hub.
-const ControllerGuide = `# Controlling Claude Code sessions through this hub
+// ControllerGuide is CONTROLLER.md: the instructions any personal agent or
+// chat follows to see and steer sessions through the hub.
+const ControllerGuide = `# Controlling coding sessions through this hub
 
-You are a controller: a Claude chat (for example Claude Duet, a claude.ai
-chat or a desktop chat) that can read and write this private GitHub
-repository. Machines running fleetdeck sync with it every minute.
+You are a controller: a personal AI agent or chat (for example Claude Duet,
+Meta Muse, Antigravity, Codex, ChatGPT, Hermes, OpenClaw or a desktop chat)
+that can read and write this private GitHub repository. Machines running
+fleetdeck sync with it every minute and manage Claude Code, Codex and
+Antigravity sessions.
 
 ## 1. Know your name and scope
 
 Find your name in controllers.json on the main branch. Its "scope" lists the
 sessions you may reach: "*" means all; "web-*" means names starting with
-"web-"; a leading "!" excludes ("!web-legacy"). Never send requests
+"web-"; "project:web" matches a project; "engine:codex" or "engine:agy"
+matches an engine; a leading "!" excludes ("!web-legacy"). Never send requests
 outside your scope; they are refused.
 
-## 2. Read the board
+## 2. Read the board and status notes
 
-Read board.md (or board.json) on the **board** branch. It lists every session:
-name, project, machine, state, last activity (UTC) and its latest reply.
+Read STATUS.md on the **main** branch first for a fast summary of each
+project's lead, workers, and status notes (doing, stuck, needs from you).
+For full details, read board.md (or board.json) on the **board** branch. It
+lists every session: name, engine, project, machine, state, last activity
+(UTC) and its latest reply.
 
 States:
-- working: active in the last 2 minutes
+- working: active in the last 2 minutes (or running a worker turn)
 - waiting: its last reply asks something, or it waits for a permission
-- idle: running and quiet
+- idle: running (or ready for its next brief) and quiet
 - stopped: not running
 - offline: its machine has not reported for 15 minutes
 
@@ -68,25 +74,28 @@ fleetdeck is not running anywhere: tell the user instead of acting.
 
 ## 3. Send a request
 
-Commit one new file to the main branch:
+Commit one new file to the main branch (for example via GitHub's Contents API
+PUT /repos/<owner>/<repo>/contents/requests/<session-name>/<YYYYMMDD-HHMMSS>-<action>.md):
 
     requests/<session-name>/<YYYYMMDD-HHMMSS>-<action>.md
 
 Content:
 
     from: <your controller name>
+    by: <your agent name or role, e.g. Meta Muse>
     action: message
     ---
     The text the session should receive.
 
 Actions:
-- message: deliver the text to the session as a message
+- message: deliver the text to the session as a message (or start a turn)
 - nudge: tell the session to read its newest messages and carry on (no text needed)
 - restart: restart the session (managed sessions only)
 - stop: stop the session
 
 One request per file. Keep message text self-contained: the session sees
-only the text, not this repository.
+only the text, not this repository. Prefer messaging a project's lead session
+unless the user asks you to reach a specific worker directly.
 
 ## 4. Check the result
 

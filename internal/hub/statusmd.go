@@ -100,6 +100,9 @@ func StatusMarkdown(remotes []Remote, now time.Time, loc *time.Location) (md, ke
 				role = "not managed by fleetdeck"
 			}
 			fmt.Fprintf(&b, "- role: %s\n", role)
+			if e.Engine != "" && e.Engine != "claude" {
+				fmt.Fprintf(&b, "- engine: %s\n", e.Engine)
+			}
 			if e.Repo != "" {
 				fmt.Fprintf(&b, "- repo: %s\n", e.Repo)
 			}

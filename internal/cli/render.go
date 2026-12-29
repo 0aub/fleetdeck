@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0aub/fleetdeck/internal/engines"
 	"github.com/0aub/fleetdeck/internal/fleet"
 	"github.com/0aub/fleetdeck/internal/ui"
 )
@@ -87,6 +88,13 @@ func row(e fleet.Entry, o boardOptions, width int) string {
 	used += colState + 2 + colAge + 1
 
 	detail := detailOf(e)
+	if b := engines.Badge(e.Engine); b != "" {
+		if detail != "" {
+			detail = "[" + b + "] " + detail
+		} else {
+			detail = "[" + b + "]"
+		}
+	}
 	if room := width - used - 1; room > 8 && detail != "" {
 		b.WriteString(ui.Fg(ui.Muted, ui.Truncate(detail, room)))
 	}

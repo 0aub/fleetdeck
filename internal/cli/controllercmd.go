@@ -11,6 +11,7 @@ import (
 
 	"github.com/0aub/fleetdeck/internal/config"
 	"github.com/0aub/fleetdeck/internal/deliver"
+	"github.com/0aub/fleetdeck/internal/engines"
 	"github.com/0aub/fleetdeck/internal/fleet"
 	"github.com/0aub/fleetdeck/internal/hub"
 	"github.com/0aub/fleetdeck/internal/launch"
@@ -154,12 +155,12 @@ func controllerRemove(name string) error {
 	return nil
 }
 
-// ControllerPrompt is the message to paste into a Claude chat to make it a
-// controller.
+// ControllerPrompt is the message to paste into a personal agent or chat
+// (Claude, Meta Muse, ChatGPT, Antigravity, etc.) to make it a controller.
 func ControllerPrompt(repo, name string, scope []string) string {
-	return fmt.Sprintf("You can see and steer my Claude Code sessions through the private GitHub repository %s. "+
-		"Read CONTROLLER.md on its main branch and follow it exactly. Your controller name is %q and your scope is: %s. "+
-		"Start by reading board.md on the board branch and tell me which sessions need me.",
+	return fmt.Sprintf("You can see and steer my coding sessions (Claude Code, Codex, and Antigravity) through the private GitHub repository %s. "+
+		"Read CONTROLLER.md and STATUS.md on its main branch and follow CONTROLLER.md exactly. Your controller name is %q and your scope is: %s. "+
+		"Start by reading STATUS.md (or board.md on the board branch) and tell me which sessions need me.",
 		repo, name, strings.Join(scope, " "))
 }
 
@@ -269,6 +270,37 @@ func sendTo(ref, action, text string) error {
 			text = hub.NudgeText
 		}
 		wrapped := deliver.Wrap("you, from "+st.cfg.Machine, text)
+		if engines.IsTurnBased(e.EngineName()) {
+			m, managed := st.reg.ByID(e.ID)
+			if !managed {
+				return fmt.Errorf("adopt %s first so fleetdeck can run %s turns on it: fleetdeck adopt %s", e.Name, engines.Label(e.Engine), e.Name)
+			}
+			busy := engines.ActiveTurnPID(m.Name) > 0
+			if m.Paused || !m.Started {
+				m.Paused = false
+				m.Started = true
+				_ = st.reg.Save()
+			}
+			if err := engines.CheckBinary(st.cfg, m.EngineName()); err != nil {
+				return err
+			}
+			if err := engines.EnqueueTurn(launch.Self(), m.Name, engines.TurnItem{
+				From:     "fleetdeck@" + st.cfg.Machine,
+				By:       "you, from " + st.cfg.Machine,
+				Text:     text,
+				Wrapped:  wrapped,
+				ReportTo: m.Parent,
+				At:       time.Now().UTC(),
+			}); err != nil {
+				return err
+			}
+			if busy {
+				fmt.Printf("  %s queued for %s (%s is finishing its current turn)\n", ui.Fg(ui.Green, "✓"), e.Name, engines.Label(m.Engine))
+			} else {
+				fmt.Printf("  %s started %s turn on %s\n", ui.Fg(ui.Green, "✓"), engines.Label(m.Engine), e.Name)
+			}
+			return nil
+		}
 		if e.State == fleet.Stopped {
 			m, managed := st.reg.ByID(e.ID)
 			if !managed {

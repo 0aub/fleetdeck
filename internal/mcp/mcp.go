@@ -106,6 +106,58 @@ func (s *Server) handleLine(line []byte, send func(message)) {
 	}
 }
 
+// HandleJSON handles one HTTP JSON-RPC 2.0 request (or batch) for MCP's
+// Streamable HTTP transport. Notifications return status 202 with an empty
+// body; method calls return status 200 with a JSON-RPC response body.
+func (s *Server) HandleJSON(body []byte) ([]byte, int) {
+	trimmed := strings.TrimSpace(string(body))
+	if trimmed == "" {
+		b, _ := json.Marshal(message{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32700, "empty request"}})
+		return b, 400
+	}
+	evalOne := func(raw json.RawMessage) (message, bool) {
+		var m message
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return message{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32700, "parse error"}}, true
+		}
+		if m.ID == nil {
+			_, _ = s.handle(m.Method, m.Params)
+			return message{}, false
+		}
+		res, rerr := s.handle(m.Method, m.Params)
+		if rerr != nil {
+			return message{JSONRPC: "2.0", ID: m.ID, Error: rerr}, true
+		}
+		return message{JSONRPC: "2.0", ID: m.ID, Result: res}, true
+	}
+
+	if trimmed[0] == '[' {
+		var batch []json.RawMessage
+		if err := json.Unmarshal([]byte(trimmed), &batch); err != nil || len(batch) == 0 {
+			b, _ := json.Marshal(message{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32700, "parse error"}})
+			return b, 400
+		}
+		var answers []message
+		for _, raw := range batch {
+			if ans, hasReply := evalOne(raw); hasReply {
+				answers = append(answers, ans)
+			}
+		}
+		if len(answers) == 0 {
+			return nil, 202
+		}
+		b, _ := json.Marshal(answers)
+		return b, 200
+	}
+
+	ans, hasReply := evalOne(json.RawMessage(trimmed))
+	if !hasReply {
+		return nil, 202
+	}
+	b, _ := json.Marshal(ans)
+	return b, 200
+}
+
 func (s *Server) handle(method string, params json.RawMessage) (any, *rpcError) {
 	switch method {
 	case "initialize":

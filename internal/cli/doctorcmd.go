@@ -13,6 +13,8 @@ import (
 	"github.com/0aub/fleetdeck/internal/claude"
 	"github.com/0aub/fleetdeck/internal/config"
 	"github.com/0aub/fleetdeck/internal/daemon"
+	"github.com/0aub/fleetdeck/internal/engines"
+	"github.com/0aub/fleetdeck/internal/fleet"
 	"github.com/0aub/fleetdeck/internal/launch"
 	"github.com/0aub/fleetdeck/internal/ui"
 )
@@ -40,6 +42,29 @@ func cmdDoctor(args []string) error {
 	} else {
 		ok(true, "claude", strings.TrimSpace(string(out))+" "+bin)
 	}
+	reg, _ := fleet.LoadRegistry()
+	checkOptionalEngine := func(eng, label string) {
+		need := false
+		for _, m := range reg.Sessions {
+			if m.EngineName() == eng {
+				need = true
+				break
+			}
+		}
+		if p, ver, found := engines.Installed(cfg, eng); found {
+			detail := p
+			if ver != "" {
+				detail = ver + " " + p
+			}
+			ok(true, label, detail)
+		} else if need {
+			ok(false, label, "not installed (needed by a managed session)")
+		} else {
+			fmt.Printf("  %s %s %s\n", ui.Dim("·"), ui.Pad(label, 18), ui.Dim("optional · not installed"))
+		}
+	}
+	checkOptionalEngine(engines.EngineAgy, "agy (Antigravity)")
+	checkOptionalEngine(engines.EngineCodex, "codex")
 	gitOut, err := exec.Command("git", "--version").Output()
 	ok(err == nil, "git", strings.TrimSpace(string(gitOut)))
 	dir := config.ClaudeDir()

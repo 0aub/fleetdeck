@@ -20,9 +20,15 @@ const Timeout = 3 * time.Minute
 
 // Target is the session to reach.
 type Target struct {
-	Name string // the name Claude Code knows it by
-	ID   string // its conversation id, to tell sessions with similar names apart
-	Cwd  string // its folder
+	Name    string // the name Claude Code knows it by (or managed session name)
+	ID      string // its conversation id, to tell sessions with similar names apart
+	Cwd     string // its folder
+	Engine  string // "" / "claude", "codex", or "agy"
+	Sandbox string // sandbox level for turn-based workers
+	Parent  string // lead session to report back to after a headless turn
+	From    string // controller or sender identifier
+	By      string // human-readable sender label
+	RawText string // unwrapped text before deliver.Wrap
 }
 
 // Options controls how deliveries run.

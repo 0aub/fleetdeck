@@ -12,6 +12,7 @@ import (
 
 	"github.com/0aub/fleetdeck/internal/claude"
 	"github.com/0aub/fleetdeck/internal/config"
+	"github.com/0aub/fleetdeck/internal/engines"
 	"github.com/0aub/fleetdeck/internal/project"
 )
 
@@ -42,6 +43,15 @@ type Entry struct {
 	// Repo is the session's repository, like "owner/name", from its git
 	// remote; empty when it has none.
 	Repo string `json:"repo,omitempty"`
+	// Engine is "" for Claude Code, or "codex" / "agy".
+	Engine string `json:"engine,omitempty"`
+	// Sandbox is the permission level for headless workers ("safe", "read-only", "off").
+	Sandbox string `json:"sandbox,omitempty"`
+}
+
+// EngineName returns the canonical engine ("claude" when empty).
+func (e Entry) EngineName() string {
+	return engines.Effective(e.Engine)
 }
 
 // Role is "lead", "child of NAME", or "" for a session fleetdeck doesn't
@@ -64,38 +74,105 @@ type Group struct {
 	Entries []Entry
 }
 
+type taggedSession struct {
+	claude.Session
+	engine string
+}
+
 // Collect builds this machine's board: every session active in the last
 // RecentDays plus every managed session, with project, color and state.
 // It reports whether new project colors were handed out, so the caller can
 // save the config.
 func Collect(cfg *config.Config, reg *Registry, now time.Time) ([]Entry, bool, error) {
 	claudeDir := config.ClaudeDir()
+	codexDir := config.CodexDir()
+	agyDir := config.AgyDir()
 	since := now.Add(-time.Duration(cfg.RecentDays) * 24 * time.Hour)
-	sessions, err := claude.Discover(claudeDir, since)
+
+	claudeSessions, err := claude.Discover(claudeDir, since)
 	if err != nil {
 		return nil, false, err
 	}
+	var sessions []taggedSession
 	seen := map[string]bool{}
-	for _, s := range sessions {
+	for _, s := range claudeSessions {
+		sessions = append(sessions, taggedSession{Session: s, engine: engines.EngineClaude})
 		seen[s.ID] = true
 	}
+	if codexSessions, err := engines.DiscoverCodex(codexDir, since); err == nil {
+		for _, s := range codexSessions {
+			if !seen[s.ID] {
+				sessions = append(sessions, taggedSession{Session: s, engine: engines.EngineCodex})
+				seen[s.ID] = true
+			}
+		}
+	}
+	if agySessions, err := engines.DiscoverAgy(agyDir, since); err == nil {
+		for _, s := range agySessions {
+			if !seen[s.ID] {
+				sessions = append(sessions, taggedSession{Session: s, engine: engines.EngineAgy})
+				seen[s.ID] = true
+			}
+		}
+	}
+
 	// managed sessions stay on the board however old they are
-	for _, m := range reg.Sessions {
+	for i := range reg.Sessions {
+		m := &reg.Sessions[i]
+		eng := m.EngineName()
+		// If a turn-based worker completed its first turn and learned its real engine conversation ID, sync it.
+		if engines.IsTurnBased(eng) {
+			if out, ok := engines.LastOutcome(m.Name); ok && out.SessionID != "" && out.SessionID != m.ID {
+				if _, taken := reg.ByID(out.SessionID); !taken {
+					m.ID = out.SessionID
+					_ = reg.Save()
+				}
+			}
+		}
 		if seen[m.ID] {
 			continue
 		}
-		if p := findTranscript(claudeDir, m.ID); p != "" {
-			if s, err := claude.ReadSession(p); err == nil {
-				sessions = append(sessions, s)
-				seen[s.ID] = true
-				continue
+		if s, ok := readManagedTranscript(eng, claudeDir, codexDir, agyDir, m.ID); ok {
+			if s.Cwd == "" {
+				s.Cwd = m.Cwd
+			}
+			sessions = append(sessions, taggedSession{Session: s, engine: eng})
+			seen[s.ID] = true
+			continue
+		}
+		synth := claude.Session{ID: m.ID, Cwd: m.Cwd, Title: m.Name}
+		if engines.IsTurnBased(eng) && !m.Added.IsZero() {
+			synth.LastActivity = m.Added
+		}
+		sessions = append(sessions, taggedSession{Session: synth, engine: eng})
+		seen[m.ID] = true
+	}
+
+	// Merge latest headless turn outcomes onto turn-based managed sessions.
+	for i := range sessions {
+		m, ok := reg.ByID(sessions[i].ID)
+		if !ok || !engines.IsTurnBased(m.EngineName()) {
+			continue
+		}
+		sessions[i].engine = m.EngineName()
+		if sessions[i].Cwd == "" {
+			sessions[i].Cwd = m.Cwd
+		}
+		if out, ok := engines.LastOutcome(m.Name); ok {
+			if out.LastReply != "" && (sessions[i].LastReply == "" || !out.UpdatedAt.Before(sessions[i].LastActivity)) {
+				sessions[i].LastReply = out.LastReply
+			}
+			if out.UpdatedAt.After(sessions[i].LastActivity) {
+				sessions[i].LastActivity = out.UpdatedAt
 			}
 		}
-		sessions = append(sessions, claude.Session{ID: m.ID, Cwd: m.Cwd, Title: m.Name})
 	}
 
 	// a running session stays on the board however long it has been quiet
-	running := claude.FindRunning(claudeDir)
+	runningClaude := claude.FindRunning(claudeDir)
+	runningCodex := engines.FindRunning(engines.EngineCodex)
+	runningAgy := engines.FindRunning(engines.EngineAgy)
+
 	addRunning := func(path string) {
 		if path == "" {
 			return
@@ -104,18 +181,43 @@ func Collect(cfg *config.Config, reg *Registry, now time.Time) ([]Entry, bool, e
 		if err != nil || seen[s.ID] || s.Cwd == "" || s.OneShot() {
 			return
 		}
-		sessions = append(sessions, s)
+		sessions = append(sessions, taggedSession{Session: s, engine: engines.EngineClaude})
 		seen[s.ID] = true
 	}
-	for id := range running.ByID {
+	for id := range runningClaude.ByID {
 		if !seen[id] {
 			addRunning(findTranscript(claudeDir, id))
 		}
 	}
-	for cwd := range running.ByCwd {
+	for cwd := range runningClaude.ByCwd {
 		addRunning(newestTranscriptIn(claudeDir, cwd))
 	}
-	newest := newestPerCwd(sessions)
+	for id := range runningCodex.ByID {
+		if !seen[id] {
+			if p := engines.FindCodexTranscript(codexDir, id); p != "" {
+				if s, err := engines.ReadCodexSession(p); err == nil && s.Cwd != "" {
+					sessions = append(sessions, taggedSession{Session: s, engine: engines.EngineCodex})
+					seen[s.ID] = true
+				}
+			}
+		}
+	}
+	for id := range runningAgy.ByID {
+		if !seen[id] {
+			if p := engines.FindAgyTranscript(agyDir, id); p != "" {
+				if s, err := engines.ReadAgySession(p); err == nil && s.Cwd != "" {
+					sessions = append(sessions, taggedSession{Session: s, engine: engines.EngineAgy})
+					seen[s.ID] = true
+				}
+			}
+		}
+	}
+
+	rawSessions := make([]claude.Session, len(sessions))
+	for i, ts := range sessions {
+		rawSessions[i] = ts.Session
+	}
+	newest := newestPerCwd(rawSessions)
 	res := project.NewResolver()
 	names := nameTaker{reg: reg, used: map[string]bool{}}
 	for _, m := range reg.Sessions {
@@ -136,15 +238,26 @@ func Collect(cfg *config.Config, reg *Registry, now time.Time) ([]Entry, bool, e
 			leadProject[m.Name] = p
 		}
 	}
-	for _, s := range sessions {
+	for _, ts := range sessions {
+		s := ts.Session
+		eng := engines.Effective(ts.engine)
 		e := Entry{
 			ID: s.ID, Machine: cfg.Machine, Title: s.Title, Cwd: s.Cwd, Renamed: s.CustomTitle != "",
 			LastActivity: s.LastActivity, LastReply: s.LastReply,
 		}
-		if m, ok := reg.ByID(s.ID); ok {
+		if eng != engines.EngineClaude {
+			e.Engine = eng
+		}
+		m, managed := reg.ByID(s.ID)
+		if managed {
 			e.Name, e.Managed = m.Name, true
 			e.Project = m.Project
 			e.Parent = m.Parent
+			e.Sandbox = m.Sandbox
+			if m.EngineName() != engines.EngineClaude {
+				e.Engine = m.EngineName()
+				eng = m.EngineName()
+			}
 			if e.Project == "" && m.Parent != "" {
 				e.Project = leadProject[m.Parent]
 			}
@@ -155,7 +268,30 @@ func Collect(cfg *config.Config, reg *Registry, now time.Time) ([]Entry, bool, e
 			e.Project = res.Of(s.Cwd)
 		}
 		e.Touches = res.Touches(e.Project, s.Touched)
-		e.State = Infer(s, running.IsRunning(s, newest[filepath.Clean(s.Cwd)] == s.ID), now)
+
+		newestHere := newest[filepath.Clean(s.Cwd)] == s.ID
+		recentPending := s.PendingTool && now.Sub(s.LastActivity) < WorkingWindow
+		switch eng {
+		case engines.EngineCodex:
+			isRun := runningCodex.IsRunning(s, newestHere) || (managed && engines.ActiveTurnPID(m.Name) > 0) || recentPending
+			if managed {
+				active := !m.Paused && (m.Started || isRun || s.LastReply != "")
+				e.State = InferTurn(s.LastReply, isRun, active)
+			} else {
+				e.State = Infer(s, isRun, now)
+			}
+		case engines.EngineAgy:
+			isRun := runningAgy.IsRunning(s, newestHere) || (managed && engines.ActiveTurnPID(m.Name) > 0) || recentPending
+			if managed {
+				active := !m.Paused && (m.Started || isRun || s.LastReply != "")
+				e.State = InferTurn(s.LastReply, isRun, active)
+			} else {
+				e.State = Infer(s, isRun, now)
+			}
+		default:
+			e.State = Infer(s, runningClaude.IsRunning(s, newestHere), now)
+		}
+
 		if s.Cwd != "" {
 			e.Repo = repos.of(s.Cwd)
 			if n, ok := readNote(s.Cwd, e.Name, prevName(reg, s.ID)); ok {
@@ -174,6 +310,30 @@ func Collect(cfg *config.Config, reg *Registry, now time.Time) ([]Entry, bool, e
 		}
 	}
 	return out, changed, nil
+}
+
+func readManagedTranscript(eng, claudeDir, codexDir, agyDir, id string) (claude.Session, bool) {
+	switch eng {
+	case engines.EngineCodex:
+		if p := engines.FindCodexTranscript(codexDir, id); p != "" {
+			if s, err := engines.ReadCodexSession(p); err == nil {
+				return s, true
+			}
+		}
+	case engines.EngineAgy:
+		if p := engines.FindAgyTranscript(agyDir, id); p != "" {
+			if s, err := engines.ReadAgySession(p); err == nil {
+				return s, true
+			}
+		}
+	default:
+		if p := findTranscript(claudeDir, id); p != "" {
+			if s, err := claude.ReadSession(p); err == nil {
+				return s, true
+			}
+		}
+	}
+	return claude.Session{}, false
 }
 
 // ActiveProjects are the projects that need a color of their own: those

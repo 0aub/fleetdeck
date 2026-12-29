@@ -86,3 +86,62 @@ func TestMakeLinkFolder(t *testing.T) {
 		t.Fatal("an empty path should fail")
 	}
 }
+
+func TestAntigravityAndCodexConnect(t *testing.T) {
+	dir := t.TempDir()
+	agyPath := filepath.Join(dir, "gemini", "config", "mcp_config.json")
+	e := Entry{Command: "/usr/local/bin/fleetdeck", Args: []string{"mcp", "--as", "lead"}}
+	if _, err := Antigravity(agyPath, e); err != nil {
+		t.Fatal(err)
+	}
+	if !IsConnected(agyPath) {
+		t.Fatal("Antigravity mcp_config.json not connected")
+	}
+
+	codexPath := filepath.Join(dir, "codex", "config.toml")
+	initial := "model = \"gpt-5-codex\"\n\n[mcp_servers.other]\ncommand = \"npx\"\nargs = [\"-y\", \"other\"]\n"
+	if err := os.MkdirAll(filepath.Dir(codexPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(codexPath, []byte(initial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := Codex(codexPath, e)
+	if err != nil || backup == "" {
+		t.Fatalf("Codex connect: %q %v", backup, err)
+	}
+	if !CodexConnected(codexPath) {
+		t.Fatal("CodexConnected returned false")
+	}
+	// Second run updates in place without duplicating [mcp_servers.fleetdeck].
+	if _, err := Codex(codexPath, Entry{Command: "fleetdeck", Args: []string{"mcp"}}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(codexPath)
+	if got := string(b); countSubstr(got, "[mcp_servers.fleetdeck]") != 1 || !containsSubstr(got, "[mcp_servers.other]") || !containsSubstr(got, `model = "gpt-5-codex"`) {
+		t.Fatalf("unexpected config.toml:\n%s", got)
+	}
+}
+
+func countSubstr(s, sub string) int {
+	n := 0
+	for i := 0; ; {
+		j := indexSubstr(s[i:], sub)
+		if j < 0 {
+			return n
+		}
+		n++
+		i += j + len(sub)
+	}
+}
+
+func containsSubstr(s, sub string) bool { return indexSubstr(s, sub) >= 0 }
+
+func indexSubstr(s, sub string) int {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
+}

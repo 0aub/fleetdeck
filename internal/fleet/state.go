@@ -54,6 +54,23 @@ func Infer(s claude.Session, running bool, now time.Time) State {
 	return Idle
 }
 
+// InferTurn works out the state of a turn-based worker (Codex or
+// Antigravity). Between turns there is no live OS process, so an active
+// unpaused worker shows as waiting when its last reply asks a question,
+// and idle otherwise.
+func InferTurn(lastReply string, running, active bool) State {
+	if running {
+		return Working
+	}
+	if !active {
+		return Stopped
+	}
+	if asksQuestion(lastReply) {
+		return Waiting
+	}
+	return Idle
+}
+
 // asksQuestion reports whether a reply ends by asking something.
 func asksQuestion(reply string) bool {
 	r := strings.TrimSpace(reply)

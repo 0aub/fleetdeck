@@ -85,15 +85,19 @@ Pick the project's folder and make the lead first:
 fleetdeck new shop-lead ~/code/shop
 ```
 
-Then the workers, each under the lead:
+Then the workers, each under the lead (Claude Code by default, or OpenAI
+Codex and Google Antigravity with `--engine`):
 
 ```sh
-fleetdeck new shop-api ~/code/shop --under shop-lead
-fleetdeck new shop-web ~/code/shop --under shop-lead
+fleetdeck new shop-api ~/code/shop --engine codex --under shop-lead
+fleetdeck new shop-web ~/code/shop --engine agy --under shop-lead
 fleetdeck new shop-tests ~/code/shop --under shop-lead
 ```
 
 Each command starts a session with its name, its role and its status note.
+Codex and Antigravity workers run headless turns in the background (with
+`--sandbox safe` by default, or `--sandbox read-only` for reviewers) and
+automatically forward their answers and status notes back to `shop-lead`.
 You can add or remove workers at any time.
 
 Tips:
@@ -156,6 +160,17 @@ fleet tools. Try:
 To use these tools from your phone too, open the chat in the desktop app
 once, choose **+ > Add folder**, and pick the `fleetdeck-link` folder that
 setup made.
+
+**Meta Muse, Antigravity, Codex, or any personal agent.**
+
+- Give Antigravity CLI or Codex CLI the fleet tools locally with
+  `fleetdeck connect agy` or `fleetdeck connect codex`.
+- For **Meta Muse** (or any cloud/mobile personal agent), run
+  `fleetdeck connect agent`: either steer through your private GitHub hub with
+  zero open ports (`fleetdeck controller add muse "*-lead"` and
+  `fleetdeck serve --openapi-github --as muse`), or run the live HTTP gateway
+  (`fleetdeck serve --as muse`) for real-time OpenAPI 3.1 REST and Streamable
+  HTTP MCP (`/mcp`).
 
 ## Step 5: a normal day
 

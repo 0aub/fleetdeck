@@ -55,6 +55,16 @@ type Config struct {
 	// ClaudeArgs are extra flags for every managed session, e.g.
 	// ["--permission-mode", "auto"].
 	ClaudeArgs []string `json:"claude_args,omitempty"`
+	// CodexBin is the codex program; empty means the one on PATH.
+	CodexBin string `json:"codex_bin,omitempty"`
+	// CodexArgs are extra flags for managed Codex sessions.
+	CodexArgs []string `json:"codex_args,omitempty"`
+	// AgyBin is the Antigravity CLI (agy) program; empty means the one on PATH.
+	AgyBin string `json:"agy_bin,omitempty"`
+	// AgyArgs are extra flags for managed Antigravity sessions.
+	AgyArgs []string `json:"agy_args,omitempty"`
+	// ListenAddr is the default address for `fleetdeck serve` (127.0.0.1:8420 when empty).
+	ListenAddr string `json:"listen_addr,omitempty"`
 	// RestoreMessage is sent to a session fleetdeck brings back after a
 	// crash or restart, so it picks up its work.
 	RestoreMessage string `json:"restore_message"`
@@ -98,6 +108,45 @@ func ClaudeDir() string {
 	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".claude")
+}
+
+// CodexDir is Codex CLI's data folder: CODEX_HOME if set, otherwise
+// ~/.codex (or isolated next to CLAUDE_CONFIG_DIR when set in tests).
+func CodexDir() string {
+	if d := os.Getenv("CODEX_HOME"); d != "" {
+		return d
+	}
+	if c := os.Getenv("CLAUDE_CONFIG_DIR"); c != "" {
+		return filepath.Join(filepath.Dir(c), ".codex")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".codex")
+}
+
+// AgyDir is Antigravity CLI's data folder: ANTIGRAVITY_HOME if set,
+// otherwise ~/.gemini/antigravity-cli (or isolated next to CLAUDE_CONFIG_DIR).
+func AgyDir() string {
+	if d := os.Getenv("ANTIGRAVITY_HOME"); d != "" {
+		return d
+	}
+	if c := os.Getenv("CLAUDE_CONFIG_DIR"); c != "" {
+		return filepath.Join(filepath.Dir(c), ".antigravity-cli")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".gemini", "antigravity-cli")
+}
+
+// GeminiConfigDir is Antigravity's global config folder: GEMINI_CONFIG_DIR
+// if set, otherwise ~/.gemini/config.
+func GeminiConfigDir() string {
+	if d := os.Getenv("GEMINI_CONFIG_DIR"); d != "" {
+		return d
+	}
+	if c := os.Getenv("CLAUDE_CONFIG_DIR"); c != "" {
+		return filepath.Join(filepath.Dir(c), ".gemini", "config")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".gemini", "config")
 }
 
 // Path is the config file's location.

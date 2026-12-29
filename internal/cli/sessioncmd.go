@@ -14,6 +14,7 @@ import (
 
 	"github.com/0aub/fleetdeck/internal/config"
 	"github.com/0aub/fleetdeck/internal/daemon"
+	"github.com/0aub/fleetdeck/internal/engines"
 	"github.com/0aub/fleetdeck/internal/fleet"
 	"github.com/0aub/fleetdeck/internal/launch"
 	"github.com/0aub/fleetdeck/internal/ui"
@@ -30,7 +31,10 @@ func (st *state) managedEntry(name string) (*fleet.Managed, fleet.Entry, error) 
 }
 
 func launchSession(m *fleet.Managed, e fleet.Entry) launch.Session {
-	return launch.Session{Name: m.Name, ID: m.ID, Cwd: m.Cwd, Color: e.Color, Parent: m.Parent}
+	return launch.Session{
+		Name: m.Name, ID: m.ID, Cwd: m.Cwd, Color: e.Color,
+		Parent: m.Parent, Engine: m.EngineName(), Sandbox: m.Sandbox,
+	}
 }
 
 func cmdStart(args []string) error {
@@ -52,8 +56,16 @@ func cmdStart(args []string) error {
 	} else {
 		fmt.Printf("  %s started %s\n", ui.Fg(ui.Green, "✓"), ui.Bold(m.Name))
 	}
+	changed := false
 	if m.Paused {
 		m.Paused = false
+		changed = true
+	}
+	if engines.IsTurnBased(m.Engine) && !m.Started {
+		m.Started = true
+		changed = true
+	}
+	if changed {
 		return st.reg.Save()
 	}
 	return nil
@@ -100,8 +112,11 @@ func cmdRestart(args []string) error {
 		return err
 	}
 	sp.Done(true, "restarted "+m.Name)
-	if m.Paused {
+	if m.Paused || (engines.IsTurnBased(m.Engine) && !m.Started) {
 		m.Paused = false
+		if engines.IsTurnBased(m.Engine) {
+			m.Started = true
+		}
 		return st.reg.Save()
 	}
 	return nil
@@ -129,6 +144,7 @@ func cmdUp(args []string) error {
 		updateClaude(st.cfg, quiet)
 	}
 	opened := 0
+	regChanged := false
 	for i := range st.reg.Sessions {
 		m := &st.reg.Sessions[i]
 		e, _ := fleet.Find(st.entries, m.ID)
@@ -136,6 +152,18 @@ func cmdUp(args []string) error {
 		case m.Paused:
 			if !quiet {
 				fmt.Printf("  %s %s %s\n", ui.Dim("·"), ui.Pad(m.Name, 26), ui.Dim("paused"))
+			}
+		case engines.IsTurnBased(m.Engine):
+			if err := launch.Start(st.cfg, launchSession(m, e), ""); err != nil {
+				fmt.Printf("  %s %s %s\n", ui.Fg(ui.Red, "✗"), ui.Pad(m.Name, 26), err)
+				continue
+			}
+			if !m.Started {
+				m.Started = true
+				regChanged = true
+			}
+			if !quiet {
+				fmt.Printf("  %s %s %s\n", ui.Fg(ui.Green, "✓"), ui.Pad(m.Name, 26), ui.Dim("ready ("+m.EngineName()+")"))
 			}
 		case launch.Running(m.ID):
 			if !quiet {
@@ -152,6 +180,9 @@ func cmdUp(args []string) error {
 			opened++
 			fmt.Printf("  %s %s %s\n", ui.Fg(ui.AccentA, "↑"), ui.Pad(m.Name, 26), "opened")
 		}
+	}
+	if regChanged {
+		_ = st.reg.Save()
 	}
 	pid, err := daemon.Start(launch.Self())
 	if err != nil {
@@ -230,7 +261,7 @@ func holdOpen(err error) error {
 
 func needsOpening(st *state) bool {
 	for _, m := range st.reg.Sessions {
-		if !m.Paused && !launch.Running(m.ID) {
+		if !engines.IsTurnBased(m.Engine) && !m.Paused && !launch.Running(m.ID) {
 			return true
 		}
 	}

@@ -115,7 +115,7 @@ func boardMarkdown(all []fleet.Entry, machines []Machine, remotesResults [][]Res
 		fmt.Fprintf(&b, "## <img src=\"colors/%s.svg\" width=\"6\" height=\"20\" alt=\"\"> %s\n\n", fileSlug(g.Project), cell(g.Project))
 		b.WriteString("| Session | Machine | State | Last activity | Latest |\n|---|---|---|---|---|\n")
 		for _, e := range rows {
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", cell(e.Name), cell(e.Machine), stateCell(e.State),
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", sessionCell(e), cell(e.Machine), stateCell(e.State),
 				clock(e.LastActivity), cell(latest(e)))
 		}
 		b.WriteString("\n")
@@ -167,6 +167,13 @@ func stateCell(s fleet.State) string {
 		return "**waiting**"
 	}
 	return s.Label()
+}
+
+func sessionCell(e fleet.Entry) string {
+	if e.Engine != "" && e.Engine != "claude" {
+		return cell(e.Name) + " `" + cell(e.Engine) + "`"
+	}
+	return cell(e.Name)
 }
 
 func latest(e fleet.Entry) string {

@@ -24,6 +24,16 @@ type Entry struct {
 	Args    []string `json:"args"`
 }
 
+// LocalEntryFor builds the MCP server entry for CLI agents running inside the
+// same OS environment as fleetdeck (Antigravity CLI, Codex CLI, Hermes, etc.).
+func LocalEntryFor(as string) Entry {
+	args := []string{"mcp"}
+	if as != "" {
+		args = append(args, "--as", as)
+	}
+	return Entry{Command: launch.Self(), Args: args}
+}
+
 // EntryFor builds the entry for this machine. Inside WSL the desktop app
 // runs on Windows, so it reaches fleetdeck through wsl.exe.
 func EntryFor(as string) Entry {
@@ -269,4 +279,106 @@ func ClaudeCode(claudeBin string, as string) error {
 		return fmt.Errorf("claude mcp add: %s", strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// AntigravityConfigPath is where Antigravity CLI keeps global MCP servers.
+func AntigravityConfigPath() string {
+	return filepath.Join(config.GeminiConfigDir(), "mcp_config.json")
+}
+
+// AntigravityConnected reports whether Antigravity CLI has fleetdeck configured.
+func AntigravityConnected() bool {
+	return IsConnected(AntigravityConfigPath())
+}
+
+// Antigravity adds fleetdeck to Antigravity's global mcp_config.json,
+// keeping all other servers and settings intact.
+func Antigravity(path string, e Entry) (backup string, err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	return Desktop(path, e)
+}
+
+// CodexConfigPath is where Codex CLI keeps its settings and MCP servers.
+func CodexConfigPath() string {
+	return filepath.Join(config.CodexDir(), "config.toml")
+}
+
+// CodexConnected reports whether a Codex config.toml file configures fleetdeck.
+func CodexConnected(path string) bool {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		t := strings.TrimSpace(line)
+		if t == "[mcp_servers."+serverName+"]" || t == `[mcp_servers."`+serverName+`"]` {
+			return true
+		}
+	}
+	return false
+}
+
+// Codex adds or updates `[mcp_servers.fleetdeck]` in Codex's config.toml,
+// keeping a backup and preserving every other setting.
+func Codex(path string, e Entry) (backup string, err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	var existing string
+	if b, err := os.ReadFile(path); err == nil {
+		existing = string(b)
+		backup = path + ".before-fleetdeck"
+		if err := os.WriteFile(backup, b, 0o600); err != nil {
+			return "", err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+
+	cleaned := removeTOMLSection(existing, "mcp_servers."+serverName)
+	var quotedArgs []string
+	for _, a := range e.Args {
+		quotedArgs = append(quotedArgs, tomlQuote(a))
+	}
+	block := fmt.Sprintf("[mcp_servers.%s]\ncommand = %s\nargs = [%s]\n",
+		serverName, tomlQuote(e.Command), strings.Join(quotedArgs, ", "))
+
+	var out string
+	cleaned = strings.TrimRight(cleaned, "\n")
+	if cleaned == "" {
+		out = block
+	} else {
+		out = cleaned + "\n\n" + block
+	}
+	return backup, config.WriteFileAtomic(path, []byte(out), 0o600)
+}
+
+func tomlQuote(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+func removeTOMLSection(content, section string) string {
+	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
+	var out []string
+	skipping := false
+	h1 := "[" + section + "]"
+	h2 := `[mcp_servers."` + serverName + `"]`
+	sub1 := "[" + section + "."
+	for _, l := range lines {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]") && !strings.HasPrefix(t, "[[") {
+			if t == h1 || t == h2 || strings.HasPrefix(t, sub1) {
+				skipping = true
+				continue
+			}
+			skipping = false
+		}
+		if !skipping {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, "\n")
 }

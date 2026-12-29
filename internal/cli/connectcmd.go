@@ -49,8 +49,62 @@ func cmdConnect(args []string) error {
 		}
 		fmt.Printf("  %s added fleetdeck to Claude Code · new sessions get the fleet tools\n", ui.Fg(ui.Green, "✓"))
 		return nil
+	case "agy", "antigravity":
+		path := connect.AntigravityConfigPath()
+		backup, err := connect.Antigravity(path, connect.LocalEntryFor(as))
+		if err != nil {
+			return err
+		}
+		fmt.Printf("  %s added fleetdeck to Antigravity CLI\n", ui.Fg(ui.Green, "✓"))
+		fmt.Println(ui.Dim("    " + path))
+		if backup != "" {
+			fmt.Println(ui.Dim("    your previous settings: " + backup))
+		}
+		return nil
+	case "codex":
+		path := connect.CodexConfigPath()
+		backup, err := connect.Codex(path, connect.LocalEntryFor(as))
+		if err != nil {
+			return err
+		}
+		fmt.Printf("  %s added fleetdeck to Codex CLI\n", ui.Fg(ui.Green, "✓"))
+		fmt.Println(ui.Dim("    " + path))
+		if backup != "" {
+			fmt.Println(ui.Dim("    your previous settings: " + backup))
+		}
+		return nil
+	case "agent", "muse", "personal":
+		return connectPersonalAgent(as)
 	}
-	return usagef("usage: fleetdeck connect [desktop | link | claude-code] [--as CONTROLLER] [--folder PATH] [--print]")
+	return usagef("usage: fleetdeck connect [desktop | claude-code | agy | codex | agent | link] [--as CONTROLLER] [--folder PATH] [--print]")
+}
+
+func connectPersonalAgent(as string) error {
+	cfg, _ := config.Load()
+	ctl := as
+	if ctl == "" {
+		ctl = "muse"
+	}
+	fmt.Println(ui.Bold("  Connect Meta Muse or any personal agent to fleetdeck"))
+	fmt.Println()
+	fmt.Println("  " + ui.Bold("Option 1 · Zero-server Cloud Mode (through your private GitHub hub)"))
+	fmt.Println(ui.Dim("  No open ports or tunnels on your machines. Works from Meta Muse Secure VM, ChatGPT, or mobile:"))
+	fmt.Println("    1. Register a scoped controller:  " + ui.Bold(fmt.Sprintf("fleetdeck controller add %s \"*\"", ctl)))
+	fmt.Println("    2. Paste the controller prompt:   " + ui.Bold("fleetdeck controller prompt "+ctl))
+	if cfg.Hub != "" {
+		fmt.Println("    3. Or export a GitHub OpenAPI 3.1 Custom Connector spec:")
+		fmt.Println("       " + ui.Bold(fmt.Sprintf("fleetdeck serve --openapi-github --as %s > fleetdeck-github-openapi.json", ctl)))
+	}
+	fmt.Println()
+	fmt.Println("  " + ui.Bold("Option 2 · Live Real-Time Gateway (REST + OpenAPI 3.1 + Streamable HTTP MCP)"))
+	fmt.Println(ui.Dim("  Ideal for local agents (Hermes, OpenClaw) or remote agents over Tailscale Funnel / Cloudflare Tunnel:"))
+	serve := "fleetdeck serve"
+	if as != "" {
+		serve += " --as " + as
+	}
+	fmt.Println("    " + ui.Bold(serve))
+	fmt.Println(ui.Dim("    Exposes /openapi.json (for Meta Muse Custom Connectors) and POST /mcp (Streamable HTTP MCP) with Bearer auth."))
+	return nil
 }
 
 func connectDesktop(as string, in *bufio.Reader, folder string) error {
